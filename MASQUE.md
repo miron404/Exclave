@@ -381,6 +381,13 @@ processing, the longest gap among the allowed idle and retry values is 240
 seconds. Adding idle and retry would overstate this gap because the first
 probe itself refreshes the mapping.
 
+The manual Fork regression tests workflow also runs a real Linux TUN in an
+isolated network namespace. IPv4 and IPv6 clients disable their own probes.
+The test uses local 240/120, leaves both streams idle for 610 seconds, inspects
+the mapping after each cleanup tick without refreshing it, then sends data
+both ways. The ordinary suite exercises lost replies and late cleanup with a
+virtual clock.
+
 The existing ticker checks every 300 seconds and removes entries older than
 300 seconds. At maximum idle there are 60 seconds of nominal margin; at the
 75-second default there are 225. If suspend, queued TUN work, or local loss

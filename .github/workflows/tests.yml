@@ -43,6 +43,17 @@ jobs:
           go test -race -count=1 github.com/exclavenetwork/libexclavecore/nat
           go test -race -count=1 ./deps/libexclavecore/dialer.go ./deps/libexclavecore/dialer_linux_test.go
 
+      - name: Exercise idle IPv4 and IPv6 sockets across two NAT cleanup ticks
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: library/core
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/systemtun.test" github.com/exclavenetwork/libexclavecore/nat
+          sudo unshare --net -- sh -ec '
+            ip link set lo up
+            sysctl -qw net.ipv6.conf.default.accept_dad=0
+            EXCLAVE_TEST_TUN=1 "$1" -test.run=^TestIdleConnectionsThroughSystemTun$ -test.v -test.timeout=12m
+          ' sh "$RUNNER_TEMP/systemtun.test"
+
   android:
     runs-on: ubuntu-latest
     env:
