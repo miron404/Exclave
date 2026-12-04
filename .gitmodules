@@ -7,4 +7,4 @@
 	branch = masque
 [submodule "library/core/deps/libexclavecore"]
 	path = library/core/deps/libexclavecore
-	url = https://github.com/miron404/libexclavecore
+	url = https://github.com/miron404/LibExclaveCore
