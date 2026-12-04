@@ -19,12 +19,13 @@ none of them fail at compile time.
 
 ## Where things live
 
-Three repositories, all on branch `masque`, except the app which is on
-`dev-masque`.
+The app tracks the following forks. The gitlinks in the app select the exact
+core and mobile-library commits used in each build.
 
 | Repository | What it holds |
 | --- | --- |
 | `miron404/Exclave` | the app: profile, config builder, UI, CI |
+| `miron404/libexclavecore` | Android bindings, protected socket dialer, SystemTun listener |
 | `miron404/exclave-core` | the outbound: `proxy/warpmasque`, `infra/conf/v4/warpmasque.go` |
 | `miron404/connect-ip-go` | two fixes, described below |
 
@@ -42,7 +43,9 @@ such requirement, which is what keeps the fork free of a rename across every
 import in the tree. `connect-ip-go` is small enough that it owns its path
 instead and is required normally.
 
-`libexclavecore` is **not** forked. The replace above reaches it too.
+The mobile library is pinned at `library/core/deps/libexclavecore` with a
+second filesystem replace in the same go.mod. Build the bindings from
+`library/core` so both pins and the app’s gVisor replacement apply.
 
 ## The app side
 
@@ -301,32 +304,115 @@ them and nothing to make the supervisor redial. Three things cover that:
   mapping alive so that incoming data, a notification say, still arrives after
   a long quiet spell. 0 in the profile turns it off.
 
-The socket options are set by `internet.TuneLongLivedTCP`, which the HTTP
-proxy outbound uses as well. **It has to look through the connection tracker**:
-every connection an outbound dials comes wrapped in it, and the first version
-of this tuning only looked through the byte counters, found no socket, and
-silently did nothing. Its test builds the wrappers the way a dial does, and the
-only check that caught it was inspecting a real instance's sockets.
+### TCP settings and precedence
 
-**Go turns on a keepalive of its own otherwise**: a probe after 15 seconds
-idle and every 15 seconds after, on every TCP socket it dials, and on every
-one `net.FileConn` wraps, which is how the VPN's protected dialer in
-libexclavecore makes its sockets. That was what kept the HTTP/2 mode alive
-across a night of idling, at four radio wakeups a minute. `DialSystem` now
-gives every TCP socket the four minute keepalive unless the outbound's
-sockopt sets one (`quietenIdleTCP` in `transport/internet/longlived.go`), so
-direct connections and the other protocols' sockets are quiet too; the
-tunnels' own tuning then adds the user timeout and the profile's period.
+**Settings → Protocol settings** accepts whole seconds. Restart a running
+service to apply changes. The app stores these values in its public settings
+database and includes them in settings backups. Missing keys in an older
+installation or backup select the defaults. A malformed restored value uses
+the default for that field. The editor rejects out-of-range input.
 
-The periodic liveness ping stays off by default. The on-demand ping covers a
-dead path, through proxies included; the periodic one only adds keeping an
-idle connection warm through a proxy that drops quiet tunnels, at a wakeup per
-period.
+| Socket | First probe after idle | Retry after an unanswered probe | Unanswered probe count |
+| --- | --- | --- | --- |
+| Accepted SystemTun TCP, IPv4 and IPv6 | 75 s (15–240) | 15 s (5–120) | Go listener default, 9 |
+| Physical TCP through the common core dialer | 240 s (15–3600) | 15 s (5–120) | Fork policy, 3 |
 
-**Through an HTTPS proxy** the tunnel's connection is the proxy outbound's,
-which tunes its own socket the same way and pings an HTTP/2 connection to the
-proxy only after four minutes of silence. The leg beyond the proxy is covered
-only by the on-demand ping.
+The local fields are enabled for the System VPN stack. The VPN service passes
+them through the mobile `TunConfig` to the SystemTun TCP listener’s
+`net.ListenConfig.KeepAliveConfig`. gVisor uses its own TCP stack.
+The outbound fields apply with either stack. Each service, URL test and speed
+test passes a snapshot to `LoadConfigWithTCPKeepalive`. The core instance
+owns the resulting context. Each outbound takes the policy from its creation
+context when dialing, even if a worker supplies a fresh request context.
+
+* **Physical dial.** After the default or protected dialer returns, `DialSystem`
+  applies the instance policy to the TCP socket. On Android this runs after
+  `net.FileConn` has installed Go's defaults. VLESS, VMess, Shadowsocks,
+  Trojan, SOCKS, HTTP(S) and Direct use this path for ordinary TCP. The TCP,
+  native WebSocket and gRPC transports call it, including their applicable
+  TLS and REALITY paths. External plugins, browser-forwarded WebSocket and
+  sockets opened by independent networking code have separate ownership.
+* **Explicit sockopt.** As before, either nonzero TCP keepalive sockopt opts
+  the ordinary socket out of the fork's whole default policy. Positive fields
+  set the corresponding kernel options. For a partial override the other
+  field and count follow the underlying dialer. The protected dialer reapplies
+  positive values after FileConn, preserving its other Go defaults. A negative
+  sockopt suppresses the common fallback and is not a portable disable switch.
+* **HTTP(S) proxy.** The physical proxy socket retains the timing and enabled
+  state selected by its dialer. On Android/Linux the proxy retains its count
+  of 3 and its 30-second user timeout. Its HTTP/2 read-idle PING stays at four
+  minutes on a physical socket and 15 seconds on the existing logical path.
+* **Direct WARP H2.** The profile owns idle, including its four-minute default
+  and the editor's zero to disable (serialized as a negative core value).
+  A raw core configuration with the field omitted or zero uses four minutes.
+  A positive explicit retry sockopt wins, otherwise the instance retry applies
+  when the field is unset. The direct socket keeps its 30-second user timeout
+  and, when enabled, its count of 3. The socket lookup traverses tracking,
+  statistics and supported TLS wrappers.
+* **WARP H2 via HTTPS.** The physical dial reaches the HTTPS proxy. The inner
+  WARP leg uses a logical stream through CONNECT. Its profile, including
+  “disabled”, cannot retune the outer socket. The endpoint still answers the
+  on-demand H2 liveness check through the chain.
+
+On a healthy connection an ACK normally starts another idle period.
+`TCP_KEEPINTVL` controls the spacing after a missed answer. With
+`TCP_USER_TIMEOUT=0`, Linux uses the outstanding probe count at keepalive
+timer checks. With a positive user timeout the kernel can close at a timer
+check once at least one probe is outstanding and elapsed idle time exceeds
+the timeout. For example, after 240 seconds idle and a lost probe, a
+30-second user timeout can already be exceeded at the next 15-second check.
+Unacknowledged data and a zero receive window also have their own TCP timeout
+paths. Kernel scheduling, retransmissions and device sleep affect observation
+times. Adding idle to interval times count cannot predict all failures.
+[Android common kernel, TCP timers](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/net/ipv4/tcp_timer.c)
+
+HTTP/2 periodic and on-demand PING, QUIC liveness and idle timeouts, gRPC
+health checks, WireGuard persistent keepalive, pool expiration and
+demand-driven reconnect retain their own configuration.
+
+### SystemTun NAT and idle traffic
+
+Each IPv4 or IPv6 probe from the accepted socket traverses `LookupInverse`
+before SystemTun writes the translated packet. That lookup updates
+`lastActive` when its previous update is more than a second old. A reply
+from the app traverses forward `Lookup`, which reuses the mapping. A reply
+lost after translation still leaves the probe's refresh in place. With timely
+processing, the longest gap among the allowed idle and retry values is 240
+seconds. Adding idle and retry would overstate this gap because the first
+probe itself refreshes the mapping.
+
+The existing ticker checks every 300 seconds and removes entries older than
+300 seconds. At maximum idle there are 60 seconds of nominal margin; at the
+75-second default there are 225. If suspend, queued TUN work, or local loss
+prevents the inverse lookup itself for long enough, cleanup can run first.
+Expiry depends on elapsed time seen by Go and ticker phase. Device wall-clock
+sleep alone does not predict that ordering. Losing every reply can also
+exhaust the accepted socket's own probe budget. The UI calls out the expiry
+risk. The listener uses kernel timers and the NAT keeps its original cleanup.
+
+### Android A/B validation
+
+Use the same APK, profile, MTU, server, apps, notification schedule, screen-off
+workload and power settings for both arms. Run Wi-Fi and LTE separately. Fix
+location, carrier, signal range, charging state, temperature and starting
+battery level. Alternate order (AB/BA), restart the VPN between arms, allow
+the same settling period and repeat each pair across several screen-off runs.
+
+| Comparison | Observation |
+| --- | --- |
+| Local idle 15 vs 75 s, then 75 vs 180 or 240 s | Hold outbound at 240/15 and local retry at 15. Keep an IPv4 and IPv6 session idle over at least three 300-second cleanup ticks, then exchange data in both directions. |
+| Outbound idle 240 vs 60 and 600 s | Hold local at 75/15. Test direct, WARP H2 and an HTTPS chain on both stacks. Check the outer peer and profile precedence. |
+| Retry 5, 15 and 120 s | Use a controlled peer or test router to drop probes or replies for prescribed windows, then restore traffic. Compare time to detect loss, reconnect on demand, and first payload delivery. Exercise screen-off suspend/resume, Wi-Fi/LTE handover and VPN stop/start. |
+
+On a test handset with capture privileges, record SystemTun traffic and
+physical-interface traffic separately by socket tuple. Distinguish probes,
+ACKs and application-layer PINGs. Capture the physical stream at the test
+server as a cross-check. Record CPU time, wakeups and suspend residency with
+Perfetto or supported device counters, plus reconnect count, successful
+post-idle reads/writes, missed notifications and median/tail delivery delay.
+Use separate minimally instrumented runs for battery measurements; record
+actual screen-off discharge or an external power meter over equal durations.
+Report run-to-run spread and environmental differences alongside probe counts.
 
 ## How the HTTP/2 mode spends CPU
 
@@ -398,7 +484,7 @@ Keep the module path rename in its own commit so merges stay clean.
 
 ## Building
 
-`git submodule update --init library/core/deps/exclave-core` first; CI does this
+`git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore` first; CI does this
 explicitly rather than recursively, since the naive submodule is large.
 
 A push to `dev-masque` builds one ABI and one flavour, which is a couple of

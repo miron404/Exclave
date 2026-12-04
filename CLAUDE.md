@@ -7,11 +7,11 @@ protocol, plus a smaller build.
 the netstack device, or anything MTU related.** Several of the constraints there
 fail on a device rather than at compile time, and were expensive to find.
 
-The core is a submodule at `library/core/deps/exclave-core`, substituted with a
-filesystem replace in `library/core/go.mod`. Initialise it before building:
+The core and mobile bindings are pinned submodules with filesystem replacements
+in `library/core/go.mod`. Initialise both before building.
 
 ```
-git submodule update --init library/core/deps/exclave-core
+git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
 ```
 
 The core build binds two packages: libexclavecore, and the fork's
