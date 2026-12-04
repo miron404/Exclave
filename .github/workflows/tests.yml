@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: git submodule update --init library/core/deps/exclave-core
+      - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.3
@@ -34,8 +34,14 @@ jobs:
       - name: Test the pinned core
         working-directory: library/core/deps/exclave-core
         run: |
-          go vet ./common/speedtest/... ./proxy/warpmasque/... ./proxy/masque/... ./proxy/wireguard/netstack/... ./proxy/loopback/... ./proxy/http/... ./transport/internet/ ./transport/internet/reality/... ./infra/conf/cfgcommon/tlscfg/... ./infra/conf/v4/...
-          go test -race -count=1 ./common/speedtest/... ./proxy/warpmasque/... ./proxy/masque/... ./proxy/wireguard/netstack/... ./proxy/loopback/... ./proxy/http/... ./transport/internet/ ./transport/internet/reality/... ./infra/conf/cfgcommon/tlscfg/... ./infra/conf/v4/...
+          go vet ./app/proxyman/outbound/ ./common/speedtest/... ./proxy/warpmasque/... ./proxy/masque/... ./proxy/wireguard/netstack/... ./proxy/loopback/... ./proxy/http/... ./transport/internet/ ./transport/internet/reality/... ./infra/conf/cfgcommon/tlscfg/... ./infra/conf/v4/...
+          go test -race -count=1 ./app/proxyman/outbound/ ./common/speedtest/... ./proxy/warpmasque/... ./proxy/masque/... ./proxy/wireguard/netstack/... ./proxy/loopback/... ./proxy/http/... ./transport/internet/ ./transport/internet/reality/... ./infra/conf/cfgcommon/tlscfg/... ./infra/conf/v4/...
+
+      - name: Test the SystemTun listener, NAT, and protected dialer
+        working-directory: library/core
+        run: |
+          go test -race -count=1 github.com/exclavenetwork/libexclavecore/nat
+          go test -race -count=1 ./deps/libexclavecore/dialer.go ./deps/libexclavecore/dialer_linux_test.go
 
   android:
     runs-on: ubuntu-latest
@@ -44,7 +50,7 @@ jobs:
       GOMOBILE_TARGET: android/amd64
     steps:
       - uses: actions/checkout@v7
-      - run: git submodule update --init library/core/deps/exclave-core
+      - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.3

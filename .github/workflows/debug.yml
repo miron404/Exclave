@@ -22,7 +22,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Checkout Core Submodule
-        run: git submodule update --init library/core/deps/exclave-core
+        run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - name: Setup Go
         uses: actions/setup-go@v7
         with:

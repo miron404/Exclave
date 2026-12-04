@@ -119,6 +119,10 @@ object Key {
 
     const val INTERRUPT_REUSED_CONNECTIONS = "interruptReusedConnections0"
 
+    const val LOCAL_TCP_KEEPALIVE_IDLE = "localTcpKeepaliveIdle"
+    const val LOCAL_TCP_KEEPALIVE_INTERVAL = "localTcpKeepaliveInterval"
+    const val OUTBOUND_TCP_KEEPALIVE_IDLE = "outboundTcpKeepaliveIdle"
+    const val OUTBOUND_TCP_KEEPALIVE_INTERVAL = "outboundTcpKeepaliveInterval"
     const val TUN_IMPLEMENTATION = "tunImplementation"
     const val ENABLE_PCAP = "enablePcap"
     const val MTU = "mtu"

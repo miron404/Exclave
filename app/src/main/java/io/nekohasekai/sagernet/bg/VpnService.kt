@@ -34,6 +34,7 @@ import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.StatsEntity
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.fmt.LOCALHOST
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.getBooleanProperty
@@ -301,6 +302,8 @@ class VpnService : BaseVpnService(),
             dns6 = PRIVATE_VLAN6_DNS ?: ""
             enableIPv6 = DataStore.enableVPNInterfaceIPv6Address
             implementation = tunImplementation
+            localTCPKeepaliveIdle = DataStore.keepaliveSeconds(TcpKeepaliveSetting.LocalTcpKeepaliveIdle)
+            localTCPKeepaliveInterval = DataStore.keepaliveSeconds(TcpKeepaliveSetting.LocalTcpKeepaliveInterval)
             sniffing = DataStore.trafficSniffing
             overrideDestination = DataStore.destinationOverride
             // fakeDNS = DataStore.enableFakeDns

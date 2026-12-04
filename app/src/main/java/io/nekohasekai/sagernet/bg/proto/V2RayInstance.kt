@@ -30,6 +30,7 @@ import io.nekohasekai.sagernet.bg.AbstractInstance
 import io.nekohasekai.sagernet.bg.GuardedProcessPool
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.fmt.LOCALHOST
 import io.nekohasekai.sagernet.fmt.V2rayBuildResult
 import io.nekohasekai.sagernet.fmt.buildV2RayConfig
@@ -69,9 +70,7 @@ abstract class V2RayInstance(
         config = buildV2RayConfig(profile)
     }
 
-    protected open fun loadConfig() {
-        v2rayPoint.loadConfig(config.config)
-    }
+    protected open fun configContent(): String = config.config
 
     open suspend fun init() {
         v2rayPoint = V2RayInstance()
@@ -89,7 +88,11 @@ abstract class V2RayInstance(
                 }
             }
         }
-        loadConfig()
+        v2rayPoint.loadConfigWithTCPKeepalive(
+            configContent(),
+            DataStore.keepaliveSeconds(TcpKeepaliveSetting.OutboundTcpKeepaliveIdle),
+            DataStore.keepaliveSeconds(TcpKeepaliveSetting.OutboundTcpKeepaliveInterval),
+        )
     }
 
     @OptIn(ExperimentalUuidApi::class)

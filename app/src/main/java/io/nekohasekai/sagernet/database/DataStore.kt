@@ -33,6 +33,7 @@ import io.nekohasekai.sagernet.database.preference.InMemoryDatabase
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import io.nekohasekai.sagernet.database.preference.RoomPreferenceDataStore
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.ktx.*
 import java.io.BufferedReader
 import java.io.StringReader
@@ -300,6 +301,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     val speedTestConnections get() = speedTestConnectionsRaw.coerceIn(1, 16)
     var alwaysShowAddress by configurationStore.boolean(Key.ALWAYS_SHOW_ADDRESS)
     var showGroupName by configurationStore.boolean(Key.SHOW_GROUP_NAME)
+
+    fun keepaliveSeconds(setting: TcpKeepaliveSetting): Int =
+        setting.parse(configurationStore.getString(setting.key)) ?: setting.defaultSeconds
 
     var tunImplementation by configurationStore.stringToInt(Key.TUN_IMPLEMENTATION) { TunImplementation.GVISOR }
 

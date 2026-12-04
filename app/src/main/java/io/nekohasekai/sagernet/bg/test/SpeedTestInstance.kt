@@ -71,7 +71,7 @@ class SpeedTestInstance(profile: ProxyEntity) : V2RayTestInstance(profile, "", 0
 
     private val socket = File(SagerNet.deviceStorage.noBackupFilesDir, "speedtest_${sockets.incrementAndGet()}.sock")
 
-    override fun loadConfig() {
+    override fun configContent(): String {
         val json = parseJson(config.config).asJsonObject
         val inbounds = json.getAsJsonArray("inbounds") ?: JsonArray().also { json.add("inbounds", it) }
         socket.delete()
@@ -80,7 +80,7 @@ class SpeedTestInstance(profile: ProxyEntity) : V2RayTestInstance(profile, "", 0
             addProperty("protocol", "ipc")
             addProperty("listen", socket.path)
         })
-        v2rayPoint.loadConfig(json.toString())
+        return json.toString()
     }
 
     /**

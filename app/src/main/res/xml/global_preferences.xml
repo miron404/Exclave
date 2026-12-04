@@ -220,6 +220,30 @@
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/protocol_settings">
+        <EditTextPreference
+            app:defaultValue="75"
+            app:icon="@drawable/baseline_public_24"
+            app:key="localTcpKeepaliveIdle"
+            app:singleLineTitle="false"
+            app:title="@string/local_tcp_keepalive_idle" />
+        <EditTextPreference
+            app:defaultValue="15"
+            app:icon="@drawable/baseline_public_24"
+            app:key="localTcpKeepaliveInterval"
+            app:singleLineTitle="false"
+            app:title="@string/local_tcp_keepalive_interval" />
+        <EditTextPreference
+            app:defaultValue="240"
+            app:icon="@drawable/baseline_public_24"
+            app:key="outboundTcpKeepaliveIdle"
+            app:singleLineTitle="false"
+            app:title="@string/outbound_tcp_keepalive_idle" />
+        <EditTextPreference
+            app:defaultValue="15"
+            app:icon="@drawable/baseline_public_24"
+            app:key="outboundTcpKeepaliveInterval"
+            app:singleLineTitle="false"
+            app:title="@string/outbound_tcp_keepalive_interval" />
         <io.nekohasekai.sagernet.widget.LinkPreference
             app:defaultValue="https://www.google.com/generate_204"
             app:icon="@drawable/ic_baseline_cast_connected_24"

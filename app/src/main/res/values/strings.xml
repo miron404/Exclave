@@ -633,4 +633,14 @@
     <string name="naiveproxy_idle_timeout">Idle timeout (s)</string>
     <string name="uri_template">URI Template</string>
     <string name="action_masque" translatable="false">MASQUE</string>
+    <string name="local_tcp_keepalive_idle">Local TCP keepalive idle (seconds)</string>
+    <string name="local_tcp_keepalive_idle_summary">%1$d s. Time without traffic before System TCP/IP sends a local probe. Longer idle times reduce local probe traffic and leave less time before the 300-second NAT expiry if a probe is delayed.</string>
+    <string name="local_tcp_keepalive_interval">Local TCP keepalive interval (seconds)</string>
+    <string name="local_tcp_keepalive_interval_summary">%1$d s. Time between unanswered System TCP/IP probes. A longer interval can delay detection of a broken local connection.</string>
+    <string name="outbound_tcp_keepalive_idle">Outbound TCP keepalive idle (seconds)</string>
+    <string name="outbound_tcp_keepalive_idle_summary">%1$d s. Time without traffic before probing an outgoing TCP socket. Longer idle times may reduce radio activity or allow a network NAT mapping to expire.</string>
+    <string name="outbound_tcp_keepalive_interval">Outbound TCP keepalive interval (seconds)</string>
+    <string name="outbound_tcp_keepalive_interval_summary">%1$d s. Time between unanswered outgoing probes. This affects failure detection after a missed reply.</string>
+    <string name="tcp_keepalive_range">Enter a whole number from %1$d to %2$d seconds.</string>
+    <string name="tcp_keepalive_dialog">%1$s Restart the running service to apply changes.</string>
 </resources>
