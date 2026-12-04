@@ -20,6 +20,7 @@
 package io.nekohasekai.sagernet
 
 const val CONNECTION_TEST_URL = "https://www.google.com/generate_204"
+const val SPEED_TEST_URL = "https://speed.cloudflare.com/__down?bytes=100000000"
 
 object Key {
 
@@ -28,6 +29,7 @@ object Key {
 
     const val PERSIST_ACROSS_REBOOT = "isAutoConnect"
     const val APP_THEME = "appTheme"
+    const val APP_THEME_HUE = "appThemeHue"
     const val NIGHT_THEME = "nightTheme"
     const val APP_LANGUAGE = "appLanguage"
     const val SERVICE_MODE = "serviceMode"
@@ -86,6 +88,14 @@ object Key {
     const val TRANSPROXY_PORT = "transproxyPort"
 
     const val CONNECTION_TEST_URL = "connectionTestURL"
+    const val CONNECTION_TEST_CONCURRENCY = "connectionTestConcurrency"
+    const val CONNECTION_TEST_TIMEOUT = "connectionTestTimeout"
+    const val SPEED_TEST_URL = "speedTestURL"
+    const val SPEED_TEST_MAX_SIZE = "speedTestMaxSize"
+    const val SPEED_TEST_DURATION = "speedTestDuration"
+    const val SPEED_TEST_CONNECT_TIMEOUT = "speedTestConnectTimeout"
+    const val SPEED_TEST_CONCURRENCY = "speedTestConcurrency"
+    const val SPEED_TEST_CONNECTIONS = "speedTestConnections"
     const val PROBE_URL = "probeUrl"
     const val PROBE_INTERVAL = "probeInterval"
 
@@ -99,6 +109,8 @@ object Key {
     const val LOG_LEVEL_DEBUG_WARNING_DISABLE = "logLevelDebugWarningDisable"
     const val ENABLE_DEBUG = "enableDebug"
     const val PPROF_SERVER = "pprofServer"
+    const val GODEBUG = "goDebug"
+    const val ENVIRONMENT_VARIABLES = "environmentVariables"
 
     const val ALWAYS_SHOW_ADDRESS = "alwaysShowAddress"
     const val SHOW_GROUP_NAME = "showGroupName"
@@ -107,6 +119,10 @@ object Key {
 
     const val INTERRUPT_REUSED_CONNECTIONS = "interruptReusedConnections0"
 
+    const val LOCAL_TCP_KEEPALIVE_IDLE = "localTcpKeepaliveIdle"
+    const val LOCAL_TCP_KEEPALIVE_INTERVAL = "localTcpKeepaliveInterval"
+    const val OUTBOUND_TCP_KEEPALIVE_IDLE = "outboundTcpKeepaliveIdle"
+    const val OUTBOUND_TCP_KEEPALIVE_INTERVAL = "outboundTcpKeepaliveInterval"
     const val TUN_IMPLEMENTATION = "tunImplementation"
     const val ENABLE_PCAP = "enablePcap"
     const val MTU = "mtu"
@@ -121,6 +137,7 @@ object Key {
     const val ENABLE_FRAGMENT = "enableFragment"
     const val ENABLE_FRAGMENT_FOR_DIRECT = "enableFragmentForDirect"
     const val FRAGMENT_METHOD = "fragmentMethod"
+    const val REALITY_CLIENT_VERSION = "realityClientVersion"
     const val REALITY_DISABLE_X25519MLKEM768 = "realityDisableX25519Mlkem768"
     const val HYSTERIA2_OMIT_MAX_DATAGRAM_FRAME_SIZE = "hysteria2OmitMaxDatagramFrameSize"
     const val GRPC_SERVICE_NAME_COMPAT = "grpcServiceNameCompat"
@@ -239,6 +256,12 @@ object Key {
     const val SERVER_SERVER_NAME_TO_VERIFY = "serverServerNameToVerify"
     const val SERVER_HYSTERIA2_OMIT_MAX_DATAGRAM_FRAME_SIZE = "serverHysteria2OmitMaxDatagramFrameSize"
     const val SERVER_SSH_KEEPALIVE_INTERVAL = "serverSSHKeepaliveInterval"
+    const val SERVER_HTTP_CONNECT_UDP_CATEGORY = "serverHTTPConnectUDPCategory"
+    const val SERVER_HTTP_CONNECT_UDP = "serverHTTPConnectUDP"
+    const val SERVER_HTTP_CONNECT_UDP_URI_TEMPLATE = "serverHTTPConnectUDPURITemplate"
+    const val SERVER_MASQUE_URI_TEMPLATE = "serverMASQUEURITemplate"
+    const val SERVER_MASQUE_MTU = "serverMASQUEMTU"
+    const val SERVER_MASQUE_HTTP3 = "serverMASQUEHTTP3"
 
     const val SERVER_PORTS = "serverPorts"
     const val SERVER_HOP_INTERVAL = "serverHopInterval"
@@ -257,9 +280,20 @@ object Key {
 
     const val SERVER_SNELL_OBFS_MODE = "serverSnellObfsMode"
     const val SERVER_SNELL_OBFS_HOST = "serverSnellObfsHost"
+    const val SERVER_SNELL_OBFS_URI = "serverSnellObfsUri"
     const val SERVER_SNELL_MODE = "serverSnellMode"
 
+    const val SERVER_WARP_MASQUE_MODE = "serverWarpMasqueMode"
+    const val SERVER_WARP_MASQUE_HTTP2_ADDRESS = "serverWarpMasqueHTTP2Address"
+    const val SERVER_WARP_MASQUE_ENDPOINT_PUBLIC_KEY = "serverWarpMasqueEndpointPublicKey"
+    const val SERVER_WARP_MASQUE_KEEPALIVE_PERIOD = "serverWarpMasqueKeepalivePeriod"
+    const val SERVER_WARP_MASQUE_INITIAL_PACKET_SIZE = "serverWarpMasqueInitialPacketSize"
+    const val SERVER_WARP_MASQUE_HTTP2_PING_PERIOD = "serverWarpMasqueHTTP2PingPeriod"
+    const val SERVER_WARP_MASQUE_TCP_KEEPALIVE_PERIOD = "serverWarpMasqueTCPKeepalivePeriod"
+
     const val SERVER_NAIVE_NO_POST_QUANTUM = "serverNaiveNoPostQuantum"
+    const val SERVER_NAIVE_TUNNEL_TIMEOUT = "serverNaiveTunnelTimeout"
+    const val SERVER_NAIVE_IDLE_TIMEOUT = "serverNaiveIdleTimeout"
 
     const val SERVER_SING_UOT_CATEGORY = "serverSingUotCategory"
     const val SERVER_SING_MUX_CATEGORY = "serverSingMuxCategory"
@@ -357,8 +391,8 @@ object TunImplementation {
 
 object RootCAProvider {
     const val MOZILLA = 0
-    const val SYSTEM = 1
-    const val SYSTEM_AND_USER = 2 // for https://github.com/golang/go/issues/71258
+    const val GO = 1
+    const val ANDROID = 2
     const val CUSTOM = 3
 }
 
@@ -384,6 +418,9 @@ object GroupOrder {
     const val ORIGIN = 0
     const val BY_NAME = 1
     const val BY_DELAY = 2
+
+    // Far above upstream's numbers, like the fork's protocol types.
+    const val BY_SPEED = 1000
 }
 
 object Action {

@@ -220,11 +220,87 @@
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/protocol_settings">
+        <EditTextPreference
+            app:defaultValue="75"
+            app:icon="@drawable/baseline_public_24"
+            app:key="localTcpKeepaliveIdle"
+            app:singleLineTitle="false"
+            app:title="@string/local_tcp_keepalive_idle" />
+        <EditTextPreference
+            app:defaultValue="15"
+            app:icon="@drawable/baseline_public_24"
+            app:key="localTcpKeepaliveInterval"
+            app:singleLineTitle="false"
+            app:title="@string/local_tcp_keepalive_interval" />
+        <EditTextPreference
+            app:defaultValue="240"
+            app:icon="@drawable/baseline_public_24"
+            app:key="outboundTcpKeepaliveIdle"
+            app:singleLineTitle="false"
+            app:title="@string/outbound_tcp_keepalive_idle" />
+        <EditTextPreference
+            app:defaultValue="15"
+            app:icon="@drawable/baseline_public_24"
+            app:key="outboundTcpKeepaliveInterval"
+            app:singleLineTitle="false"
+            app:title="@string/outbound_tcp_keepalive_interval" />
         <io.nekohasekai.sagernet.widget.LinkPreference
             app:defaultValue="https://www.google.com/generate_204"
             app:icon="@drawable/ic_baseline_cast_connected_24"
             app:key="connectionTestURL"
             app:title="@string/connection_test_url"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="6"
+            app:icon="@drawable/ic_baseline_cast_connected_24"
+            app:key="connectionTestConcurrency"
+            app:title="@string/connection_test_concurrency"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="5000"
+            app:icon="@drawable/ic_baseline_cast_connected_24"
+            app:key="connectionTestTimeout"
+            app:title="@string/connection_test_timeout_ms"
+            app:useSimpleSummaryProvider="true" />
+        <io.nekohasekai.sagernet.widget.LinkPreference
+            app:defaultValue="https://speed.cloudflare.com/__down?bytes=100000000"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestURL"
+            app:title="@string/speed_test_url"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="25"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestMaxSize"
+            app:title="@string/speed_test_max_size"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="10"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestDuration"
+            app:title="@string/speed_test_duration" />
+        <EditTextPreference
+            app:defaultValue="10000"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestConnectTimeout"
+            app:title="@string/speed_test_connect_timeout"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:defaultValue="1"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestConcurrency"
+            app:title="@string/speed_test_concurrency" />
+        <EditTextPreference
+            app:defaultValue="1"
+            app:icon="@drawable/ic_baseline_speed_24"
+            app:key="speedTestConnections"
+            app:title="@string/speed_test_connections" />
+        <EditTextPreference
+            app:defaultValue="26.11.9"
+            app:icon="@drawable/baseline_construction_24"
+            app:key="realityClientVersion"
+            app:title="@string/reality_client_version"
+            app:dialogMessage="@string/reality_client_version_help"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:icon="@drawable/baseline_construction_24"
@@ -468,6 +544,16 @@
             app:dialogMessage="Example: 127.0.0.1:6060\nOpen http://127.0.0.1:6060/debug/pprof in your browser."
             app:key="pprofServer"
             app:title="pprof server listening address"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:dialogMessage="This is set after Go runtime initialization. Therefore, not all GODEBUG can take effect."
+            app:key="goDebug"
+            app:title="GODEBUG"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:dialogMessage="This is set after Go runtime initialization. Therefore, not all environment variables can take effect.\nExample:\nkey1=value1\nkey2=value2"
+            app:key="environmentVariables"
+            app:title="Environment variables"
             app:useSimpleSummaryProvider="true" />
         <EditTextPreference
             app:dialogMessage="For testing purpose only.\nBreaking changes are expected.\nNo guarantee of existence."

@@ -67,7 +67,11 @@ fun Project.requireLocalProperties(): Properties {
 fun Project.setupCommon(projectName: String = "") {
     android.apply {
         buildToolsVersion = "37.0.0"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         defaultConfig.minSdk = if (projectName.lowercase() == "naive") 24 else 21
         compileOptions.sourceCompatibility = JavaVersion.VERSION_21
         compileOptions.targetCompatibility = JavaVersion.VERSION_21
@@ -86,6 +90,8 @@ fun Project.setupCommon(projectName: String = "") {
                 "/META-INF/native/**",
                 "/META-INF/native-image/**",
                 "/META-INF/INDEX.LIST",
+                "/META-INF/LICENSE.md",
+                "/META-INF/NOTICE.md",
                 "DebugProbesKt.bin",
                 "com/**",
                 "org/**",
@@ -119,9 +125,10 @@ fun Project.setupAppCommon(projectName: String = "") {
         buildTypes.getByName("release") {
             @Suppress("UnstableApiUsage")
             vcsInfo.include = false
-            signingConfigs.findByName("release")?.let {
-                signingConfig = it
-            }
+            // Without a release keystore, sign with the debug identity so CI
+            // still produces installable artifacts. Re-sign before publishing.
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
             ndk.debugSymbolLevel = "NONE"
         }
         buildTypes.getByName("debug") {
@@ -136,11 +143,19 @@ fun Project.setupAppCommon(projectName: String = "") {
         @Suppress("UnstableApiUsage")
         bundle.abi.enableSplit = false
         if (gradle.startParameter.taskNames.isNotEmpty() && gradle.startParameter.taskNames.any { it.lowercase().contains("assemble") }) {
+            // ABI_FILTERS narrows the build to the ABIs actually wanted, which is
+            // what makes a development build quick. Unset means all of them.
+            val configured = (System.getenv("ABI_FILTERS") ?: providers.gradleProperty("abiFilters").orNull)
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            val abis = configured.ifEmpty { listOf("x86", "x86_64", "armeabi-v7a", "arm64-v8a") }
             splits.abi.apply {
                 isEnable = true
                 isUniversalApk = false
                 reset()
-                include("x86", "x86_64", "armeabi-v7a", "arm64-v8a")
+                include(*abis.toTypedArray())
             }
         }
     }
@@ -198,14 +213,10 @@ fun Project.setupApp() {
         compileOptions.isCoreLibraryDesugaringEnabled = true
         flavorDimensions.add("vendor")
         productFlavors.create("oss") {
-            minSdk = 23
-        }
-        productFlavors.create("legacy") {
-            minSdk = 21
-            proguardFiles("proguard-rules-legacy.pro")
+            minSdk = 24
         }
         tasks.register("downloadAssets") {
-            downloadAssets(update = false)
+            downloadAssets()
         }
         tasks.register("updateAssets") {
             downloadRootCAList()
@@ -235,13 +246,6 @@ fun Project.setupApp() {
     tasks.configureEach {
         if (name.contains("preBuild")) {
             dependsOn(":app:exportLibraryDefinitionsOssRelease")
-            dependsOn(":app:exportLibraryDefinitionsLegacyRelease")
-        }
-    }
-    if (tasks.findByPath(":app:exportLibraryDefinitionsLegacyRelease") != null
-        && tasks.findByPath(":app:exportLibraryDefinitionsOssRelease") != null) {
-        tasks.named(":app:exportLibraryDefinitionsLegacyRelease") {
-            mustRunAfter(":app:exportLibraryDefinitionsOssRelease")
         }
     }
 }

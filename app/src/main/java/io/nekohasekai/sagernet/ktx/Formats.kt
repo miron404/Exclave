@@ -27,6 +27,7 @@ import io.nekohasekai.sagernet.fmt.http3.parseHttp3
 import io.nekohasekai.sagernet.fmt.hysteria2.parseHysteria2
 import io.nekohasekai.sagernet.fmt.juicity.parseJuicity
 import io.nekohasekai.sagernet.fmt.mieru.parseMieru
+import io.nekohasekai.sagernet.fmt.warpmasque.parseWarpMasque
 import io.nekohasekai.sagernet.fmt.naive.parseNaive
 import io.nekohasekai.sagernet.fmt.parseBackup
 import io.nekohasekai.sagernet.fmt.shadowquic.parseShadowQUIC
@@ -53,8 +54,8 @@ fun String.decodeBase64(): String {
 }
 
 fun parseShareLinks(text: String): List<AbstractBean> {
-    val links = text.split('\n').flatMap { it.trim().split(' ') }
-    val linksByLine = text.split('\n').map { it.trim() }
+    val linksByLine = text.split('\n').mapNotNull { it.trim().takeIf { !it.startsWith('#') } }
+    val links = linksByLine.flatMap { it.trim().split(' ') }
 
     val entities = ArrayList<AbstractBean>()
     val entitiesByLine = ArrayList<AbstractBean>()
@@ -64,8 +65,7 @@ fun parseShareLinks(text: String): List<AbstractBean> {
             || startsWith("socks4://", ignoreCase = true)
             || startsWith("socks4a://", ignoreCase = true)
             || startsWith("socks5://", ignoreCase = true)
-            || startsWith("socks5h://", ignoreCase = true)
-            || startsWith("socks+tls://", ignoreCase = true)) {
+            || startsWith("socks5h://", ignoreCase = true)) {
             runCatching {
                 entities.add(parseSOCKS(this))
             }
@@ -129,6 +129,10 @@ fun parseShareLinks(text: String): List<AbstractBean> {
         } else if (startsWith("sq://", ignoreCase = true) || startsWith("shadowquic://", ignoreCase = true)) {
             runCatching {
                 entities.add(parseShadowQUIC(this))
+            }
+        } else if (startsWith("warp-masque://", ignoreCase = true) || startsWith("masque://", ignoreCase = true)) {
+            runCatching {
+                entities.add(parseWarpMasque(this))
             }
         }
     }

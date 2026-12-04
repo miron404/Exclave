@@ -33,6 +33,7 @@ import io.nekohasekai.sagernet.database.preference.InMemoryDatabase
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import io.nekohasekai.sagernet.database.preference.RoomPreferenceDataStore
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.ktx.*
 import java.io.BufferedReader
 import java.io.StringReader
@@ -131,6 +132,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     }
 
     var appTheme by configurationStore.int(Key.APP_THEME)
+    // The step of Theme's hue wheel the custom colour was snapped to.
+    var appThemeHue by configurationStore.int(Key.APP_THEME_HUE)
     var nightTheme by configurationStore.stringToInt(Key.NIGHT_THEME)
     var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }
 
@@ -179,6 +182,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var logLevelDebugWarningDisable by configurationStore.boolean(Key.LOG_LEVEL_DEBUG_WARNING_DISABLE)
     var enableDebug by configurationStore.boolean(Key.ENABLE_DEBUG) { BuildConfig.DEBUG }
     var pprofServer by configurationStore.string(Key.PPROF_SERVER)
+    var goDebug by configurationStore.string(Key.GODEBUG)
+    var environmentVariables by configurationStore.string(Key.ENVIRONMENT_VARIABLES)
     var enablePcap by configurationStore.boolean(Key.ENABLE_PCAP)
     var allowAppsBypassVpn by configurationStore.boolean(Key.ALLOW_APPS_BYPASS_VPN)
     var acquireWakeLock by configurationStore.boolean(Key.ACQUIRE_WAKE_LOCK)
@@ -190,6 +195,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var enableFragment by configurationStore.boolean(Key.ENABLE_FRAGMENT)
     var enableFragmentForDirect by configurationStore.boolean(Key.ENABLE_FRAGMENT_FOR_DIRECT)
     var fragmentMethod by configurationStore.stringToInt(Key.FRAGMENT_METHOD)
+    var realityClientVersion by configurationStore.string(Key.REALITY_CLIENT_VERSION) { "26.11.9" }
     var realityDisableX25519Mlkem768 by configurationStore.boolean(Key.REALITY_DISABLE_X25519MLKEM768)
     var hysteria2OmitMaxDatagramFrameSize by configurationStore.boolean(Key.HYSTERIA2_OMIT_MAX_DATAGRAM_FRAME_SIZE)
     var grpcServiceNameCompat by configurationStore.boolean(Key.GRPC_SERVICE_NAME_COMPAT)
@@ -272,8 +278,32 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     // var transproxyMode by configurationStore.stringToInt(Key.TRANSPROXY_MODE)
     var requireDnsInbound by configurationStore.boolean(Key.REQUIRE_DNS_INBOUND)
     var connectionTestURL by configurationStore.string(Key.CONNECTION_TEST_URL) { CONNECTION_TEST_URL }
+    var connectionTestConcurrencyRaw by configurationStore.stringToInt(Key.CONNECTION_TEST_CONCURRENCY) { 6 }
+    var connectionTestTimeoutRaw by configurationStore.stringToInt(Key.CONNECTION_TEST_TIMEOUT) { 5000 }
+    // Each concurrent test runs a whole core instance, so cap what a phone has to carry.
+    val connectionTestConcurrency get() = connectionTestConcurrencyRaw.coerceIn(1, 32)
+    // Inner per-stage timeouts (DNS 5s, QUIC/WebSocket handshake 8s) still apply below this.
+    val connectionTestTimeout get() = connectionTestTimeoutRaw.coerceIn(500, 30000)
+    var speedTestURL by configurationStore.string(Key.SPEED_TEST_URL) { SPEED_TEST_URL }
+    var speedTestMaxSizeRaw by configurationStore.stringToInt(Key.SPEED_TEST_MAX_SIZE) { 25 }
+    var speedTestDurationRaw by configurationStore.stringToInt(Key.SPEED_TEST_DURATION) { 10 }
+    var speedTestConnectTimeoutRaw by configurationStore.stringToInt(Key.SPEED_TEST_CONNECT_TIMEOUT) { 10000 }
+    var speedTestConcurrencyRaw by configurationStore.stringToInt(Key.SPEED_TEST_CONCURRENCY) { 1 }
+    var speedTestConnectionsRaw by configurationStore.stringToInt(Key.SPEED_TEST_CONNECTIONS) { 1 }
+    /** In bytes; the setting is in megabytes. */
+    val speedTestMaxBytes get() = speedTestMaxSizeRaw.coerceIn(1, 1000) * 1_000_000L
+    /** In milliseconds; the setting is in seconds. */
+    val speedTestDuration get() = speedTestDurationRaw.coerceIn(1, 60) * 1000
+    val speedTestConnectTimeout get() = speedTestConnectTimeoutRaw.coerceIn(1000, 60000)
+    // Downloads at once share the phone's own link, and each reads slower
+    // than the server is, so a fair test runs one.
+    val speedTestConcurrency get() = speedTestConcurrencyRaw.coerceIn(1, 8)
+    val speedTestConnections get() = speedTestConnectionsRaw.coerceIn(1, 16)
     var alwaysShowAddress by configurationStore.boolean(Key.ALWAYS_SHOW_ADDRESS)
     var showGroupName by configurationStore.boolean(Key.SHOW_GROUP_NAME)
+
+    fun keepaliveSeconds(setting: TcpKeepaliveSetting): Int =
+        setting.parse(configurationStore.getString(setting.key)) ?: setting.defaultSeconds
 
     var tunImplementation by configurationStore.stringToInt(Key.TUN_IMPLEMENTATION) { TunImplementation.GVISOR }
 
@@ -365,7 +395,16 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var serverSnellUserKey by profileCacheStore.string(Key.SERVER_SNELL_USER_KEY)
     var serverSnellObfsMode by profileCacheStore.string(Key.SERVER_SNELL_OBFS_MODE)
     var serverSnellObfsHost by profileCacheStore.string(Key.SERVER_SNELL_OBFS_HOST)
+    var serverSnellObfsUri by profileCacheStore.string(Key.SERVER_SNELL_OBFS_URI)
     var serverSnellMode by profileCacheStore.string(Key.SERVER_SNELL_MODE)
+
+    var serverWarpMasqueMode by profileCacheStore.string(Key.SERVER_WARP_MASQUE_MODE)
+    var serverWarpMasqueHTTP2Address by profileCacheStore.string(Key.SERVER_WARP_MASQUE_HTTP2_ADDRESS)
+    var serverWarpMasqueEndpointPublicKey by profileCacheStore.string(Key.SERVER_WARP_MASQUE_ENDPOINT_PUBLIC_KEY)
+    var serverWarpMasqueKeepalivePeriod by profileCacheStore.stringToInt(Key.SERVER_WARP_MASQUE_KEEPALIVE_PERIOD)
+    var serverWarpMasqueInitialPacketSize by profileCacheStore.stringToInt(Key.SERVER_WARP_MASQUE_INITIAL_PACKET_SIZE)
+    var serverWarpMasqueHTTP2PingPeriod by profileCacheStore.stringToInt(Key.SERVER_WARP_MASQUE_HTTP2_PING_PERIOD)
+    var serverWarpMasqueTCPKeepalivePeriod by profileCacheStore.stringToInt(Key.SERVER_WARP_MASQUE_TCP_KEEPALIVE_PERIOD)
 
     var serverVMessExperimentalAuthenticatedLength by profileCacheStore.boolean(Key.SERVER_VMESS_EXPERIMENTAL_AUTHENTICATED_LENGTH)
     var serverVMessExperimentalNoTerminationSignal by profileCacheStore.boolean(Key.SERVER_VMESS_EXPERIMENTAL_NO_TERMINATION_SIGNAL)
@@ -401,15 +440,23 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var serverAnyTLSDisableReuse by profileCacheStore.boolean(Key.SERVER_ANYTLS_DISABLE_REUSE)
     var serverServerNameToVerify by profileCacheStore.string(Key.SERVER_SERVER_NAME_TO_VERIFY)
     var serverHysteria2OmitMaxDatagramFrameSize by profileCacheStore.boolean(Key.SERVER_HYSTERIA2_OMIT_MAX_DATAGRAM_FRAME_SIZE)
-    var serverSSHKeepaliveInterval by profileCacheStore.stringToInt(Key.SERVER_SSH_KEEPALIVE_INTERVAL)
+    var serverSSHKeepaliveInterval by profileCacheStore.stringToIntIfExists(Key.SERVER_SSH_KEEPALIVE_INTERVAL)
+
+    var serverHTTPConnectUDP by profileCacheStore.boolean(Key.SERVER_HTTP_CONNECT_UDP)
+    var serverHTTPConnectUDPURITemplate by profileCacheStore.string(Key.SERVER_HTTP_CONNECT_UDP_URI_TEMPLATE)
+    var serverMASQUEURITemplate by profileCacheStore.string(Key.SERVER_MASQUE_URI_TEMPLATE)
+    var serverMASQUEMTU by profileCacheStore.stringToIntIfExists(Key.SERVER_MASQUE_MTU)
+    var serverMASQUEHTTP3 by profileCacheStore.boolean(Key.SERVER_MASQUE_HTTP3)
 
     var serverNaiveNoPostQuantum by profileCacheStore.boolean(Key.SERVER_NAIVE_NO_POST_QUANTUM)
+    var serverNaiveTunnelTimeout by profileCacheStore.stringToIntIfExists(Key.SERVER_NAIVE_TUNNEL_TIMEOUT)
+    var serverNaiveIdleTimeout by profileCacheStore.stringToIntIfExists(Key.SERVER_NAIVE_IDLE_TIMEOUT)
     var serverSingUot by profileCacheStore.boolean(Key.SERVER_SING_UOT)
     var serverSingMux by profileCacheStore.boolean(Key.SERVER_SING_MUX)
     var serverSingMuxProtocol by profileCacheStore.string(Key.SERVER_SING_MUX_PROTOCOL)
-    var serverSingMuxMaxConnections by profileCacheStore.stringToInt(Key.SERVER_SING_MUX_MAX_CONNECTIONS)
-    var serverSingMuxMinStreams by profileCacheStore.stringToInt(Key.SERVER_SING_MUX_MIN_STREAMS)
-    var serverSingMuxMaxStreams by profileCacheStore.stringToInt(Key.SERVER_SING_MUX_MAX_STREAMS)
+    var serverSingMuxMaxConnections by profileCacheStore.stringToIntIfExists(Key.SERVER_SING_MUX_MAX_CONNECTIONS)
+    var serverSingMuxMinStreams by profileCacheStore.stringToIntIfExists(Key.SERVER_SING_MUX_MIN_STREAMS)
+    var serverSingMuxMaxStreams by profileCacheStore.stringToIntIfExists(Key.SERVER_SING_MUX_MAX_STREAMS)
     var serverSingMuxPadding by profileCacheStore.boolean(Key.SERVER_SING_MUX_PADDING)
 
     var experimentalFlags by configurationStore.string(Key.EXPERIMENTAL_FLAGS)

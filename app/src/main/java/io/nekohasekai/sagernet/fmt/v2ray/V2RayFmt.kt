@@ -25,10 +25,12 @@ import com.google.gson.JsonObject
 import io.nekohasekai.sagernet.fmt.trojan.TrojanBean
 import io.nekohasekai.sagernet.ktx.*
 import libexclavecore.Libexclavecore
+import java.io.ByteArrayOutputStream
 import kotlin.collections.filter
 import kotlin.collections.isNotEmpty
 import kotlin.io.encoding.Base64
 import kotlin.text.isNotEmpty
+import kotlin.uuid.Uuid
 
 val supportedVmessMethod = arrayOf(
     "auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"
@@ -114,7 +116,7 @@ fun parseV2Ray(link: String): StandardV2RayBean {
             url.username
         }
     } else {
-        bean.uuid = uuidOrGenerate(url.username)
+        bean.uuid = parseRayUUID(url.username) ?: parseUUID(url.username)?.toHexDashString() ?: uuid5(url.username)
     }
 
     if (bean is VMessBean) {
@@ -242,12 +244,12 @@ fun parseV2Ray(link: String): StandardV2RayBean {
                 bean.sni = it
             }
             url.queryParameter("pbk")?.let {
-                try {
-                    require(Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(it).size == 32)
-                } catch (_: Exception) {
-                    throw IllegalArgumentException("invalid pbk")
-                }
                 bean.realityPublicKey = it
+            }
+            try {
+                require(Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(bean.realityPublicKey).size == 32)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("invalid pbk")
             }
             url.queryParameter("sid")?.let {
                 try {
@@ -357,7 +359,7 @@ fun parseV2Ray(link: String): StandardV2RayBean {
                 try {
                     // RPRX's smart-assed invention. This of course will break under some conditions.
                     val u = Libexclavecore.parseURL(path)
-                    u.queryParameter("ed")?.let {
+                    u.queryParameter("ed")?.takeIf { it.isNotEmpty() }?.let {
                         u.deleteQueryParameter("ed")
                         bean.path = u.string
                     }
@@ -384,11 +386,13 @@ fun parseV2Ray(link: String): StandardV2RayBean {
                 try {
                     // RPRX's smart-assed invention. This of course will break under some conditions.
                     val u = Libexclavecore.parseURL(path)
-                    u.queryParameter("ed")?.let { ed ->
+                    u.queryParameter("ed")?.takeIf { it.isNotEmpty() }?.let { ed ->
                         u.deleteQueryParameter("ed")
                         bean.path = u.string
-                        bean.maxEarlyData = ed.toIntOrNull()
-                        bean.earlyDataHeaderName = "Sec-WebSocket-Protocol"
+                        ed.toIntOrNull()?.takeIf { it > 0 }?.let {
+                            bean.maxEarlyData = it
+                            bean.earlyDataHeaderName = "Sec-WebSocket-Protocol"
+                        }
                     }
                 } catch (_: Exception) {}
             }
@@ -453,12 +457,10 @@ fun parseV2Ray(link: String): StandardV2RayBean {
             val json = parseJson(finalmask).asJsonObject
             if (!json.isEmpty) {
                 when (bean.type) {
-                    "tcp", "ws", "grpc", "httpupgrade", "http" -> {
-                        // ban Xray TCP finalmask
-                        json.getArray("tcp", ignoreCase = true)?.takeIf { it.isNotEmpty() }?.also {
-                            error("unsupported")
-                        }
-                    }
+                    // TCP finalmask (including ClientHello fragmentation) is
+                    // optional local behavior, not needed to describe the peer.
+                    // Import the connection without applying these masks.
+                    "tcp", "ws", "grpc", "httpupgrade", "http" -> {}
                     "kcp" -> {
                         json.getArray("udp", ignoreCase = true)?.takeIf { it.isNotEmpty() }?.also { udpMasks ->
                             if (udpMasks.size !in 1..2) error("unsupported")
@@ -515,12 +517,8 @@ fun parseV2Ray(link: String): StandardV2RayBean {
                         }
                     }
                     "splithttp" -> {
-                        // leave it broken, I don't care
-                        // ban Xray TCP finalmask
-                        json.getArray("tcp", ignoreCase = true)?.takeIf { it.isNotEmpty() }?.also {
-                            error("unsupported")
-                        }
-                        // ban Xray UDP finalmask
+                        // Ignore TCP masks here too, as for a plain TCP transport.
+                        // UDP masks still describe unsupported transport behavior.
                         json.getArray("udp", ignoreCase = true)?.takeIf { it.isNotEmpty() }?.also {
                             error("unsupported")
                         }
@@ -552,8 +550,8 @@ private fun parseV2RayN(json: JsonObject): VMessBean {
         serverAddress = json.getString("add") ?: error("missing server address")
         serverPort = (json.getString("port")?.toIntOrNull()
             ?: json.getInt("port"))?: error("invalid port")
-        uuid = json.getString("id")?.let {
-            uuidOrGenerate(it)
+        json.getString("id").orEmpty().let {
+            uuid = parseRayUUID(it) ?: parseUUID(it)?.toHexDashString() ?: uuid5(it)
         }
         alterId = json.getString("aid")?.toIntOrNull() ?: json.getInt("aid")
         json.getString("scy")?.takeIf { it.isNotEmpty() }?.let {
@@ -596,11 +594,13 @@ private fun parseV2RayN(json: JsonObject): VMessBean {
             try {
                 // RPRX's smart-assed invention. This of course will break under some conditions.
                 val u = Libexclavecore.parseURL(bean.path)
-                u.queryParameter("ed")?.let { ed ->
+                u.queryParameter("ed")?.takeIf { it.isNotEmpty() }?.let { ed ->
                     u.deleteQueryParameter("ed")
                     bean.path = u.string
-                    bean.maxEarlyData = ed.toIntOrNull()
-                    bean.earlyDataHeaderName = "Sec-WebSocket-Protocol"
+                    ed.toIntOrNull()?.takeIf { it > 0 }?.let {
+                        bean.maxEarlyData = it
+                        bean.earlyDataHeaderName = "Sec-WebSocket-Protocol"
+                    }
                 }
             } catch (_: Exception) {}
         }
@@ -610,7 +610,7 @@ private fun parseV2RayN(json: JsonObject): VMessBean {
             try {
                 // RPRX's smart-assed invention. This of course will break under some conditions.
                 val u = Libexclavecore.parseURL(bean.path)
-                u.queryParameter("ed")?.let {
+                u.queryParameter("ed")?.takeIf { it.isNotEmpty() }?.let {
                     u.deleteQueryParameter("ed")
                     bean.path = u.string
                 }
@@ -738,14 +738,15 @@ fun StandardV2RayBean.toUri(): String? {
             }
         }
         is VMessBean -> {
-            builder.username = uuidOrGenerate(uuid)
+            builder.username = parseRayUUID(uuid) ?: parseUUID(uuid)?.toHexDashString() ?: uuid5(uuid)
             builder.addQueryParameter("encryption", encryption)
             if (alterId > 0) {
                 error("unsupported vmess alterId")
             }
         }
         is VLESSBean -> {
-            builder.username = uuidOrGenerate(uuid)
+            require(Uuid.parseHexDashOrNull(uuid) != null) { "invalid uuid" }
+            builder.username = uuid
             when (encryption) {
                 "none" -> builder.addQueryParameter("encryption", "none")
                 "" -> error("unsupported vless encryption")
@@ -950,7 +951,10 @@ fun StandardV2RayBean.toUri(): String? {
                     builder.addQueryParameter("sni", sni)
                 }
             }
-            if (alpn.isNotEmpty()) {
+            if (type == "quic" && (alpn.isEmpty() || alpn.listByLineOrComma().isEmpty())) {
+                // https://github.com/ExclaveNetwork/Exclave/issues/488
+                builder.addQueryParameter("alpn", "h3")
+            } else if (alpn.isNotEmpty()) {
                 builder.addQueryParameter("alpn", alpn.listByLineOrComma().joinToString(","))
             }
             // as pinned certificate is not exportable, only add `allowInsecure=1` if pinned certificate is not used
@@ -960,11 +964,10 @@ fun StandardV2RayBean.toUri(): String? {
                 // bad format from where?
                 builder.addQueryParameter("allowInsecure", "1")
             }
-            if (pinnedPeerCertificateSha256.isNotEmpty()) {
-                val hashes = pinnedPeerCertificateSha256.listByLineOrComma()
-                for (hash in hashes) {
+            pinnedPeerCertificateSha256.listByLineOrComma().takeIf { it.isNotEmpty() }?.also { hashes ->
+                hashes.forEach {
                     try {
-                        require(hash.hexToByteArray().size == 32)
+                        require(it.hexToByteArray().size == 32)
                     } catch (_: Exception) {
                         throw IllegalArgumentException("invalid pcs")
                     }
@@ -1017,7 +1020,7 @@ fun StandardV2RayBean.toUri(): String? {
                 }
                 builder.addQueryParameter("pqv", realityMldsa65Verify)
             }
-            builder.addQueryParameter("fp", "chrome") // "chrome" is only a placeholder because "若使用 REALITY，此项不可省略。".
+            // builder.addQueryParameter("fp", "chrome") // "chrome" is only a placeholder because "若使用 REALITY，此项不可省略。".
             if (this is VLESSBean && flow.isNotEmpty()) {
                 builder.addQueryParameter("flow", flow.removeSuffix("-udp443"))
             }
@@ -1035,4 +1038,75 @@ fun StandardV2RayBean.toUri(): String? {
     }
 
     return builder.string
+}
+
+fun parseRayUUID(str: String): String? {
+    if (str.isEmpty()) {
+        return null
+    }
+    if (str.length <= 30) {
+        // See https://github.com/XTLS/Xray-core/blob/cd4ce973e9f6ef3a7acf9a7030927b4143f9ea47/common/uuid/uuid.go#L71-L83
+        return uuid5(str)
+    }
+    if (str.length < 32) {
+        return null
+    }
+    // https://github.com/v2fly/v2ray-core/blob/3861a919016991f2a2b65e460bcec18652e35a1e/common/uuid/uuid.go#L64-L88
+    // For example:
+    // 2418d087648d499086e819dca1d006d3
+    // -2418d087-648d-4990-86e8-19dca1d006d3
+    // 2418d087-648d499086e819dca1d006d3
+    // 2418d087-648d-4990-86e8-19dca1d006d3💩
+    // They are all valid.
+    var text = str
+    val uuid = ByteArrayOutputStream()
+    for (byteGroup in listOf(8, 4, 4, 4, 12)) {
+        if (text[0] == '-') {
+            text = text.substring(1)
+        }
+        if (text.length < byteGroup) {
+            return null
+        }
+        uuid.write(text.substring(0, byteGroup).hexToByteArray())
+        text = text.substring(byteGroup)
+    }
+    return Uuid.fromByteArray(uuid.toByteArray()).toHexDashString()
+}
+
+// https://github.com/XTLS/Xray-core/blob/52a412d9e2f5c2a5142b1b4e2ab3771dacb8b120/infra/conf/common.go#L292-L380
+fun JsonObject.getXrayRangeAsTriple(key: String): Triple<Int, Int, Boolean>? {
+    this.getString(key, ignoreCase = true)?.also { value ->
+        value.toIntOrNull()?.also {
+            return Triple(it, it, true)
+        }
+        if (value.isEmpty()) {
+            return Triple(0, 0, true)
+        }
+        val pair = if (value.startsWith("-")) {
+            val parts = value.split("-", limit = 3)
+            if (parts.size < 3) {
+                listOf(value)
+            } else {
+                listOf(parts[0] + "-" + parts[1], parts[2])
+            }
+        } else {
+            value.split("-", limit = 2)
+        }
+        if (pair.size == 2) {
+            val from = pair[0].toIntOrNull()
+            val to = pair[1].toIntOrNull()
+            return if (from != null && to != null) {
+                Triple(minOf(from, to), maxOf(from, to), false)
+            } else null
+        }
+    }
+    this.getInt(key, ignoreCase = true)?.also {
+        return Triple(it, it, true)
+    }
+    return null
+}
+
+fun JsonObject.getXrayRange(key: String): String? {
+    val value = this.getXrayRangeAsTriple(key) ?: return null
+    return if (value.third) "${value.first}" else "${value.first}-${value.second}"
 }

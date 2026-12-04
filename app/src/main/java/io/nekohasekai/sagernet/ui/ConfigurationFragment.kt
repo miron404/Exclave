@@ -25,6 +25,10 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.*
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -116,12 +120,23 @@ class ConfigurationFragment @JvmOverloads constructor(
     val selectedGroup get() = if (tabLayout.isGone && adapter.groupList.size > 0) adapter.groupList[0] else (if (adapter.groupList.size > 0 && tabLayout.selectedTabPosition > -1) adapter.groupList[tabLayout.selectedTabPosition] else ProxyGroup())
     val alwaysShowAddress by lazy { DataStore.alwaysShowAddress }
 
+    fun refreshAllSelections() {
+        if (!::adapter.isInitialized) return
+        adapter.groupFragments.values.forEach {
+            it.refreshSelection()
+        }
+    }
+
     val updateSelectedCallback = object : ViewPager2.OnPageChangeCallback() {
         override fun onPageScrolled(
             position: Int, positionOffset: Float, positionOffsetPixels: Int
         ) {
-            if (adapter.groupList.size > position) {
-                DataStore.selectedGroup = adapter.groupList[position].id
+            // Called on every frame of a swipe; writing the setting each time meant a
+            // database write on the main thread per frame. Write once the page settles.
+            if (positionOffset != 0f || adapter.groupList.size <= position) return
+            val group = adapter.groupList[position].id
+            if (DataStore.selectedGroup != group) {
+                DataStore.selectedGroup = group
             }
         }
     }
@@ -301,16 +316,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                 val proxies = mutableListOf<AbstractBean>()
                 if (fileName != null && fileName.endsWith(".zip")) {
                     // try parse wireguard zip
-                    val zip = ZipInputStream(requireContext().contentResolver.openInputStream(file)!!)
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        if (entry.isDirectory) continue
-                        fileText = zip.bufferedReader().readText()
-                        RawUpdater.parseRaw(fileText)?.let { pl -> proxies.addAll(pl) }
-                        zip.closeEntry()
-                    }
-                    runCatching {
-                        zip.close()
+                    ZipInputStream(requireContext().contentResolver.openInputStream(file)!!).use { zip ->
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            if (entry.isDirectory) continue
+                            fileText = zip.bufferedReader().readText()
+                            RawUpdater.parseRaw(fileText)?.let { pl -> proxies.addAll(pl) }
+                            zip.closeEntry()
+                        }
                     }
                 } else {
                     fileText = requireContext().contentResolver.openInputStream(file)!!.use {
@@ -523,6 +536,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.id.action_new_snell -> {
                 startActivity(Intent(requireActivity(), SnellSettingsActivity::class.java))
             }
+            R.id.action_new_masque -> {
+                startActivity(Intent(requireActivity(), MASQUESettingsActivity::class.java))
+            }
+            R.id.action_new_warp_masque -> {
+                startActivity(Intent(requireActivity(), WarpMasqueSettingsActivity::class.java))
+            }
             R.id.action_new_config -> {
                 startActivity(Intent(requireActivity(), ConfigSettingsActivity::class.java))
             }
@@ -553,10 +572,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
                     val toClear = mutableListOf<ProxyEntity>()
                     if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.status != 0) {
+                        if (profile.status != 0 || profile.speed != 0L) {
                             profile.status = 0
                             profile.ping = 0
                             profile.error = null
+                            profile.speed = 0L
                             toClear.add(profile)
                         }
                     }
@@ -667,6 +687,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             R.id.action_connection_url_test -> {
                 urlTest()
+            }
+            R.id.action_connection_speed_test -> {
+                speedTest { SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId()) }
             }
             R.id.action_update_subscription -> {
                 runOnDefaultDispatcher {
@@ -842,9 +865,9 @@ class ConfigurationFragment @JvmOverloads constructor(
             //stopService()
 
             val link = DataStore.connectionTestURL
-            val timeout = 5000
+            val timeout = DataStore.connectionTestTimeout
 
-            repeat(6) {
+            repeat(DataStore.connectionTestConcurrency) {
                 testJobs.add(launch {
                     while (isActive) {
                         val profile = profiles.poll() ?: break
@@ -900,6 +923,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             runOnDefaultDispatcher {
                 GroupManager.postReload(DataStore.currentGroupId())
             }
+        }
+    }
+
+    fun speedTest(load: suspend () -> List<ProxyEntity>) {
+        SpeedTestDialog(this).start {
+            load().filter { !it.useBrowserForwarder() }
         }
     }
 
@@ -1101,13 +1130,19 @@ class ConfigurationFragment @JvmOverloads constructor(
         val parent get() = parentFragment as? ConfigurationFragment
         fun requirePrent() = requireParentFragment() as ConfigurationFragment
 
+        fun refreshSelection() {
+            if (::adapter.isInitialized) {
+                adapter.refreshSelection()
+            }
+        }
+
         override fun onResume() {
             super.onResume()
-
             if (::adapter.isInitialized) {
-                if (adapter.itemCount == 0) {
+                if (adapter.itemCount == 0 && !adapter.reloadRequested) {
                     runOnDefaultDispatcher { adapter.reloadProfiles() }
                 }
+                adapter.refreshSelection()
             } else {
                 onViewCreated(requireView(), null)
             }
@@ -1131,6 +1166,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             val origin = menu.findItem(R.id.action_order_origin)
             val byName = menu.findItem(R.id.action_order_by_name)
             val byDelay = menu.findItem(R.id.action_order_by_delay)
+            val bySpeed = menu.findItem(R.id.action_order_by_speed)
             when (proxyGroup.order) {
                 GroupOrder.ORIGIN -> {
                     origin.isChecked = true
@@ -1140,6 +1176,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
                 GroupOrder.BY_DELAY -> {
                     byDelay.isChecked = true
+                }
+                GroupOrder.BY_SPEED -> {
+                    bySpeed.isChecked = true
                 }
             }
 
@@ -1164,6 +1203,11 @@ class ConfigurationFragment @JvmOverloads constructor(
             byDelay.setOnMenuItemClickListener {
                 it.isChecked = true
                 updateTo(GroupOrder.BY_DELAY)
+                true
+            }
+            bySpeed.setOnMenuItemClickListener {
+                it.isChecked = true
+                updateTo(GroupOrder.BY_SPEED)
                 true
             }
         }
@@ -1192,6 +1236,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             GroupManager.addListener(adapter)
             configurationListView.adapter = adapter
             configurationListView.setItemViewCacheSize(20)
+            // Load while still offscreen, so a large group is ready by the time it is
+            // swiped to instead of loading only once it is resumed.
+            adapter.reloadRequested = true
+            runOnDefaultDispatcher { adapter.reloadProfiles() }
 
             if (!parent.select) {
                 undoManager = UndoSnackbarManager(activity as MainActivity, adapter)
@@ -1263,6 +1311,8 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             var configurationIdList: MutableList<Long> = mutableListOf()
+            @Volatile
+            var reloadRequested = false
             val configurationList = HashMap<Long, ProxyEntity>()
             val pendingDeletedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
 
@@ -1306,14 +1356,24 @@ class ConfigurationFragment @JvmOverloads constructor(
                 return configurationIdList.size
             }
             var activeSelectionId: Long = -1
+            var activeStarted: Boolean = false
+            var activeStartedProfile: Long = -1
 
             fun refreshSelection() {
                 val newId = DataStore.selectedProxy
-                if (activeSelectionId == newId) return
-                val oldId = activeSelectionId
-                activeSelectionId = newId
+                val newStarted = SagerNet.started
+                val newStartedProfile = DataStore.startedProfile
 
-                listOf(oldId, newId).forEach { id ->
+                if (activeSelectionId == newId && activeStarted == newStarted && activeStartedProfile == newStartedProfile) return
+
+                val oldId = activeSelectionId
+                val oldStartedProfile = activeStartedProfile
+
+                activeSelectionId = newId
+                activeStarted = newStarted
+                activeStartedProfile = newStartedProfile
+
+                listOf(oldId, newId, oldStartedProfile, newStartedProfile).filter { it != -1L }.distinct().forEach { id ->
                     val index = configurationIdList.indexOf(id)
                     if (index != -1) notifyItemChanged(index, "PAYLOAD_SELECTION_CHANGE")
                 }
@@ -1324,26 +1384,42 @@ class ConfigurationFragment @JvmOverloads constructor(
                 position: Int,
                 payloads: MutableList<Any>
             ) {
-                if (payloads.contains("PAYLOAD_SELECTION_CHANGE")) {
-                    val entityId = configurationIdList[position]
-
-                    val isSelected = (entityId == activeSelectionId)
-                    val isStarted = isSelected && SagerNet.started && DataStore.startedProfile == entityId
-
-                    holder.selectedView.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
-                    holder.deleteButton.isEnabled = !isStarted
-                } else {
+                if (payloads.isEmpty()) {
                     super.onBindViewHolder(holder, position, payloads)
+                    return
+                }
+
+                val entityId = configurationIdList[position]
+
+                if (payloads.contains("PAYLOAD_SELECTION_CHANGE")) {
+                    holder.updateSelectionState(entityId)
+                }
+
+                if (payloads.contains("PAYLOAD_STATE_UPDATE")) {
+                    getItemAt(position)?.let { profile ->
+                        if (holder.entity.id == profile.id) {
+                            holder.updateState(profile)
+                        } else {
+                            holder.bind(profile)
+                        }
+                    }
                 }
             }
 
             private val updated = HashSet<ProxyEntity>()
 
+            private var filtered = false
+
             fun filter(name: String) {
                 if (name.isEmpty()) {
-                    reloadProfiles()
+                    // Called on every tab switch, filtered or not. Reloading the group here
+                    // read all of its profiles on the main thread each time.
+                    if (!filtered) return
+                    filtered = false
+                    runOnDefaultDispatcher { reloadProfiles() }
                     return
                 }
+                filtered = true
                 configurationIdList.clear()
                 val lower = name.lowercase()
                 configurationIdList.addAll(configurationList.filter {
@@ -1431,7 +1507,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         undoManager.flush()
                     }
                     configurationList[profile.id] = profile
-                    notifyItemChanged(index)
+                    notifyItemChanged(index, "PAYLOAD_STATE_UPDATE")
                 }
             }
 
@@ -1499,6 +1575,9 @@ class ConfigurationFragment @JvmOverloads constructor(
                     GroupOrder.BY_DELAY -> {
                         newProfiles = newProfiles.sortedBy { if (it.status == 1) it.ping else 114514 }
                     }
+                    GroupOrder.BY_SPEED -> {
+                        newProfiles = newProfiles.sortedByDescending { it.speed }
+                    }
                 }
 
                 configurationList.clear()
@@ -1558,17 +1637,18 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                 if (parent.select) {
                     view.setOnClickListener {
-                        (requireActivity() as SelectCallback).returnProfile(proxyEntity.id)
+                        (requireActivity() as SelectCallback).returnProfile(entity.id)
                     }
                 } else {
                     val pa = activity as MainActivity
 
                     view.setOnClickListener {
                         runOnDefaultDispatcher {
+                            val id = entity.id
                             var update: Boolean
                             profileAccess.withLock {
-                                update = DataStore.selectedProxy != proxyEntity.id
-                                DataStore.selectedProxy = proxyEntity.id
+                                update = DataStore.selectedProxy != id
+                                DataStore.selectedProxy = id
                             }
 
                             if (update) {
@@ -1588,18 +1668,86 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 }
                             }
                         }
-
                     }
                 }
+
+                profileStatus.setOnClickListener {
+                    if (entity.status == 3) {
+                        alert(entity.error ?: "<?>").show()
+                    }
+                }
+
+                editButton.setOnClickListener {
+                    entity.settingIntent(it.context, proxyGroup.type == GroupType.SUBSCRIPTION)?.let {
+                        editProfileLauncher.launch(it)
+                    }
+                }
+
+                deleteButton.setOnClickListener { view ->
+                    view.post {
+                        adapter.let {
+                            val profile = entity
+                            val index = it.configurationIdList.indexOf(profile.id)
+                            if (index >= 0) {
+                                it.remove(index)
+                                it.pendingDeletedIds.add(profile.id)
+                                undoManager.remove(index to profile)
+                            }
+                        }
+                    }
+                }
+
+                // Suppress ItemTouchHelper drag while a row button is held to avoid conflict with parent item's long press.
+                deleteButton.suppressDragWhilePressed { actionButtonPressed = it }
+                editButton.suppressDragWhilePressed { actionButtonPressed = it }
+                shareLayout.suppressDragWhilePressed { actionButtonPressed = it }
+
+                if (!parent.select) {
+                    shareLayout.setOnClickListener { anchor ->
+                        val profile = entity
+                        if (DataStore.profileSecurityAdvisory && profile.requireBean().isInsecure) {
+                            MaterialAlertDialogBuilder(requireContext())
+                                .setTitle(R.string.insecure_warn)
+                                .setMessage(R.string.insecure_warning_detail)
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    showShare(anchor)
+                                }
+                                .show()
+                        } else {
+                            showShare(anchor)
+                        }
+                    }
+                } else {
+                    shareLayout.setOnClickListener(null)
+                }
+
+                editButton.isGone = parent.select
+                deleteButton.isGone = parent.select
+                shareButton.isGone = parent.select
+
+                updateState(proxyEntity)
+                updateSelectionState(proxyEntity.id)
+            }
+
+            fun updateSelectionState(entityId: Long) {
+                val isSelected = entityId == adapter.activeSelectionId
+                val isStarted = SagerNet.started && DataStore.startedProfile == entityId
+
+                selectedView.visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
+                deleteButton.isEnabled = !isStarted
+            }
+
+            fun updateState(proxyEntity: ProxyEntity) {
+                val parent = parent ?: return
+
+                entity = proxyEntity
 
                 profileName.text = proxyEntity.displayName()
                 profileType.text = proxyEntity.displayType()
 
                 var rx = proxyEntity.rx
                 var tx = proxyEntity.tx
-
-                val stats = proxyEntity.stats
-                if (stats != null) {
+                proxyEntity.stats?.let { stats ->
                     rx += stats.rxTotal
                     tx += stats.txTotal
                 }
@@ -1615,128 +1763,69 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
 
                 var address = proxyEntity.displayAddress()
-
                 if (proxyEntity.requireBean().name.isEmpty() || !parent.alwaysShowAddress) {
                     address = ""
                 }
-
                 profileAddress.text = address
                 (trafficText.parent as View).isGone = (!showTraffic || proxyEntity.status <= 0) && address.isEmpty()
 
-                if (proxyEntity.status <= 0) {
-                    if (showTraffic) {
-                        profileStatus.text = trafficText.text
-                        profileStatus.setTextColor(requireContext().getColorAttr(android.R.attr.textColorSecondary))
-                        trafficText.text = ""
-                    } else {
-                        profileStatus.text = ""
+                when {
+                    proxyEntity.status <= 0 -> {
+                        if (showTraffic) {
+                            profileStatus.text = trafficText.text
+                            profileStatus.setTextColor(requireContext().getColorAttr(android.R.attr.textColorSecondary))
+                            trafficText.text = ""
+                        } else {
+                            profileStatus.text = ""
+                        }
                     }
-                } else if (proxyEntity.status == 1) {
-                    profileStatus.text = getString(R.string.available, proxyEntity.ping)
-                    profileStatus.setTextColor(requireContext().getColour(R.color.material_green_500))
-                } else {
-                    profileStatus.setTextColor(requireContext().getColour(R.color.material_red_500))
-                    if (proxyEntity.status == 2) {
+                    proxyEntity.status == 1 -> {
+                        profileStatus.text = getString(R.string.available, proxyEntity.ping)
+                        profileStatus.setTextColor(requireContext().getColour(R.color.material_green_500))
+                    }
+                    proxyEntity.status == 2 -> {
                         profileStatus.text = proxyEntity.error
+                        profileStatus.setTextColor(requireContext().getColour(R.color.material_red_500))
+                    }
+                    proxyEntity.status == 3 -> {
+                        profileStatus.setText(R.string.unavailable)
+                        profileStatus.setTextColor(requireContext().getColour(R.color.material_red_500))
                     }
                 }
 
-                if (proxyEntity.status == 3) {
-                    profileStatus.setText(R.string.unavailable)
-                    profileStatus.setOnClickListener {
-                        alert(proxyEntity.error ?: "<?>").show()
+                appendSpeed(proxyEntity)
+                profileStatus.isClickable = proxyEntity.status == 3
+
+                if (!parent.select) {
+                    val isInsecure = DataStore.profileSecurityAdvisory && proxyEntity.requireBean().isInsecure
+                    if (isInsecure) {
+                        shareLayer.setBackgroundColor(Color.RED)
+                        shareButton.setImageResource(R.drawable.ic_baseline_warning_24)
+                        shareButton.setColorFilter(Color.WHITE)
+                    } else {
+                        shareLayer.setBackgroundColor(Color.TRANSPARENT)
+                        shareButton.setImageResource(R.drawable.ic_social_share)
+                        shareButton.setColorFilter(Color.GRAY)
                     }
-                } else {
-                    profileStatus.setOnClickListener(null)
+                    shareButton.isVisible = true
+                }
+            }
+
+            fun showShare(anchor: View) {
+                val profile = entity
+                val popup = PopupMenu(requireContext(), anchor)
+                popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
+
+                if (!profile.hasShareLink() && profile.wgBean == null) {
+                    popup.menu.removeItem(R.id.action_qr)
+                    popup.menu.removeItem(R.id.action_clipboard)
+                }
+                if (showBackup && profile.canExportBackup()) {
+                    popup.menu.findItem(R.id.action_export_backup).isVisible = true
                 }
 
-                editButton.setOnClickListener {
-                    proxyEntity.settingIntent(it.context, proxyGroup.type == GroupType.SUBSCRIPTION)?.let {
-                        editProfileLauncher.launch(it)
-                    }
-                }
-
-                deleteButton.setOnClickListener { view ->
-                    view.post {
-                        adapter.let {
-                            val index = it.configurationIdList.indexOf(proxyEntity.id)
-                            if (index >= 0) {
-                                it.remove(index)
-                                it.pendingDeletedIds.add(proxyEntity.id)
-                                undoManager.remove(index to proxyEntity)
-                            }
-                        }
-                    }
-                }
-
-                // suppress ItemTouchHelper drag while a row button is held, to avoid conflict with parent item's long-press
-                deleteButton.suppressDragWhilePressed { actionButtonPressed = it }
-                editButton.suppressDragWhilePressed { actionButtonPressed = it }
-                shareLayout.suppressDragWhilePressed { actionButtonPressed = it }
-
-                editButton.isGone = parent.select
-                deleteButton.isGone = parent.select
-                shareButton.isGone = parent.select
-
-                runOnDefaultDispatcher {
-                    val selected = (parent.selectedItem?.id
-                        ?: DataStore.selectedProxy) == proxyEntity.id
-                    val started = selected && SagerNet.started && DataStore.startedProfile == proxyEntity.id
-                    onMainDispatcher {
-                        deleteButton.isEnabled = !started
-                        selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
-                    }
-
-                    fun showShare(anchor: View) {
-                        val popup = PopupMenu(requireContext(), anchor)
-                        popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
-
-                        if (!proxyEntity.hasShareLink() && proxyEntity.wgBean == null) {
-                            popup.menu.removeItem(R.id.action_qr)
-                            popup.menu.removeItem(R.id.action_clipboard)
-                        }
-                        if (showBackup && proxyEntity.canExportBackup()) {
-                            popup.menu.findItem(R.id.action_export_backup).isVisible = true
-                        }
-
-                        popup.setOnMenuItemClickListener(this@ConfigurationHolder)
-                        popup.show()
-                    }
-
-                    if (!parent.select) {
-                        val isInsecure = DataStore.profileSecurityAdvisory && proxyEntity.requireBean().isInsecure
-                        onMainDispatcher {
-                            if (isInsecure) {
-                                shareLayer.setBackgroundColor(Color.RED)
-                                shareButton.setImageResource(R.drawable.ic_baseline_warning_24)
-                                shareButton.setColorFilter(Color.WHITE)
-                            } else {
-                                shareLayer.setBackgroundColor(Color.TRANSPARENT)
-                                shareButton.setImageResource(R.drawable.ic_social_share)
-                                shareButton.setColorFilter(Color.GRAY)
-
-                            }
-                            shareButton.isVisible = true
-                            if (isInsecure) {
-                                shareLayout.setOnClickListener {
-                                    MaterialAlertDialogBuilder(requireContext())
-                                        .setTitle(R.string.insecure_warn)
-                                        .setMessage(R.string.insecure_warning_detail)
-                                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                                            showShare(it)
-                                        }
-                                        .show()
-                                }
-                            } else {
-                                shareLayout.setOnClickListener {
-                                    showShare(it)
-                                }
-                            }
-
-                        }
-                    }
-                }
-
+                popup.setOnMenuItemClickListener(this@ConfigurationHolder)
+                popup.show()
             }
 
             fun updateTraffic(proxyEntity: ProxyEntity) {
@@ -1779,6 +1868,24 @@ class ConfigurationFragment @JvmOverloads constructor(
                     } else {
                         profileStatus.text = ""
                     }
+                    appendSpeed(entity)
+                }
+            }
+
+            /** Puts the latest speed test after whatever the status shows. */
+            fun appendSpeed(proxyEntity: ProxyEntity) {
+                val (text, colour) = when {
+                    proxyEntity.speed > 0L -> requireContext().formatSpeed(proxyEntity.speed) to R.color.material_green_500
+                    proxyEntity.speed == ProxyEntity.SPEED_FAILED -> getString(R.string.speed_test_failed) to R.color.material_red_500
+                    else -> return
+                }
+                val speed = SpannableString(text).apply {
+                    setSpan(ForegroundColorSpan(requireContext().getColour(colour)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                profileStatus.text = if (profileStatus.text.isNullOrEmpty()) {
+                    speed
+                } else {
+                    TextUtils.concat(profileStatus.text, " · ", speed)
                 }
             }
 
@@ -1818,6 +1925,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                             )
                         }
                         R.id.action_export_backup_clipboard -> export(entity.requireBean().exportBackup())
+                        R.id.action_speed_test -> {
+                            val id = entity.id
+                            (parentFragment as ConfigurationFragment).speedTest {
+                                listOfNotNull(SagerDatabase.proxyDao.getById(id))
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     Logs.w(e)

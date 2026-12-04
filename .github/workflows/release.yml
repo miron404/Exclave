@@ -19,34 +19,45 @@ on:
       tag:
         description: 'Release Tag'
         required: false
+      arm64_only:
+        description: 'Build arm64-v8a only (y/n)'
+        required: false
 jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    env:
+      # A push is the development cycle, so build only what gets installed.
+      # A manual run builds every ABI, for a release, unless asked for arm64
+      # only.
+      ABI_FILTERS: ${{ (github.event_name == 'push' || github.event.inputs.arm64_only == 'y') && 'arm64-v8a' || '' }}
+      GOMOBILE_TARGET: ${{ (github.event_name == 'push' || github.event.inputs.arm64_only == 'y') && 'android/arm64' || 'android' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Checkout Core Submodule
+        run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: 1.27.0
+          go-version: 1.27.4
           cache-dependency-path: "library/core/go.sum"
       - name: Setup Go Mobile
         # https://github.com/golang/mobile/blob/c31d5b91ecc32c0d598b8fe8457d244ca0b4e815/cmd/gomobile/init.go#L83
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260821190718-4776eadac327
-          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260821190718-4776eadac327
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
-          java-version: 21
+          java-version: 25
           cache: 'gradle'
       - name: Setup Android NDK
         id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
-          ndk-version: r29
+          ndk-version: r30
       - name: Native Build
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
@@ -61,23 +72,24 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.gradle
-          key: gradle-${{ hashFiles('**/*.gradle.kts') }}
+          # The run id makes every run save an updated cache, so the task
+          # outputs a build produces are there for the next one. Without it the
+          # key never changes and the first cache is kept forever.
+          key: gradle-${{ hashFiles('**/*.gradle.kts') }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ hashFiles('**/*.gradle.kts') }}-
+            gradle-
       - name: Gradle Build
         run: |
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           ./gradlew :app:downloadAssets
-          ./gradlew :app:assembleOssRelease :app:assembleLegacyRelease
+          ./gradlew :app:assembleOssRelease
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: APKs
           path: app/build/outputs/apk/oss/release
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: APKs-legacy
-          path: app/build/outputs/apk/legacy/release
   publish:
     name: Publish Release
     if: github.event.inputs.release == 'y' && github.event.inputs.tag != ''
@@ -95,11 +107,6 @@ jobs:
         with:
           name: APKs
           path: artifacts/oss
-      - name: Download Artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: APKs-legacy
-          path: artifacts/legacy
       - name: Publish Pre-release
         if: github.event.inputs.prerelease == 'y'
         run: |

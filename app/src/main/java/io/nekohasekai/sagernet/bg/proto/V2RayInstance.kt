@@ -20,7 +20,6 @@
 package io.nekohasekai.sagernet.bg.proto
 
 import android.annotation.SuppressLint
-import android.os.SystemClock
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -31,6 +30,7 @@ import io.nekohasekai.sagernet.bg.AbstractInstance
 import io.nekohasekai.sagernet.bg.GuardedProcessPool
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.fmt.LOCALHOST
 import io.nekohasekai.sagernet.fmt.V2rayBuildResult
 import io.nekohasekai.sagernet.fmt.buildV2RayConfig
@@ -41,6 +41,8 @@ import io.nekohasekai.sagernet.plugin.PluginManager
 import kotlinx.coroutines.*
 import libexclavecore.V2RayInstance
 import java.io.File
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 abstract class V2RayInstance(
     val profile: ProxyEntity,
@@ -68,9 +70,7 @@ abstract class V2RayInstance(
         config = buildV2RayConfig(profile)
     }
 
-    protected open fun loadConfig() {
-        v2rayPoint.loadConfig(config.config)
-    }
+    protected open fun configContent(): String = config.config
 
     open suspend fun init() {
         v2rayPoint = V2RayInstance()
@@ -88,56 +88,71 @@ abstract class V2RayInstance(
                 }
             }
         }
-        loadConfig()
+        v2rayPoint.loadConfigWithTCPKeepalive(
+            configContent(),
+            DataStore.keepaliveSeconds(TcpKeepaliveSetting.OutboundTcpKeepaliveIdle),
+            DataStore.keepaliveSeconds(TcpKeepaliveSetting.OutboundTcpKeepaliveInterval),
+        )
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     @SuppressLint("SetJavaScriptEnabled")
     override fun launch() {
         val context = SagerNet.application
+        var pemFile: File? = null
+        val providerRootCA = DataStore.providerRootCA
         for ((_, chain) in config.index) {
             chain.entries.forEachIndexed { _, (triple, profile) ->
                 val port = triple.first
                 val bean = profile.requireBean()
                 val (_, config) = pluginConfigs[port] ?: (0 to "")
-                val env = mutableMapOf<String, String>()
-                if (DataStore.providerRootCA != RootCAProvider.SYSTEM) {
-                    env["SSL_CERT_FILE"] = when (DataStore.providerRootCA) {
-                        RootCAProvider.MOZILLA -> {
-                            File(app.filesDir, "mozilla_included.pem").canonicalPath
-                        }
-                        RootCAProvider.SYSTEM_AND_USER -> {
-                            File(app.filesDir, "android_included.pem").canonicalPath
-                        }
-                        RootCAProvider.CUSTOM -> {
-                            File(app.externalAssets, "root_store.certs").canonicalPath
-                        }
-                        else -> error("impossible")
-                    }
-                }
                 when {
                     externalInstances.containsKey(port) -> {
                         externalInstances[port]!!.launch()
                     }
                     bean is NaiveBean -> {
                         val configFile = File(
-                            context.noBackupFilesDir,
-                            "naive_" + SystemClock.elapsedRealtime() + ".json"
-                        )
-                        configFile.parentFile?.mkdirs()
-                        configFile.writeText(config)
-                        cacheFiles.add(configFile)
+                            app.cacheDir,
+                            "naiveproxy_" + Uuid.generateV4().toHexString() + ".json"
+                        ).apply {
+                            parentFile?.mkdirs()
+                            writeText(config)
+                            cacheFiles.add(this)
+                        }
+                        val env = mutableMapOf<String, String>()
                         if (bean.certificate.isNotEmpty()) {
-                            val caFile = File(
-                                context.noBackupFilesDir,
-                                "naive_" + SystemClock.elapsedRealtime() + ".ca"
-                            )
-                            caFile.parentFile?.mkdirs()
-                            caFile.writeText(bean.certificate)
-                            cacheFiles.add(caFile)
-                            env["SSL_CERT_FILE"] = caFile.absolutePath
+                            File(app.cacheDir, "naiveproxy_" + Uuid.generateV4().toHexString() + ".pem").apply {
+                                parentFile?.mkdirs()
+                                writeText(bean.certificate)
+                                cacheFiles.add(this)
+                                env["SSL_CERT_FILE"] = canonicalPath
+                                // disable system directories
+                                env["SSL_CERT_DIR"] = "/not_exists"
+                            }
+                        } else if (providerRootCA == RootCAProvider.CUSTOM) {
+                            File(app.externalAssets, "root_store.certs").apply {
+                                env["SSL_CERT_FILE"] = canonicalPath
+                                // disable system directories
+                                env["SSL_CERT_DIR"] = "/not_exists"
+                            }
+                        } else if (providerRootCA == RootCAProvider.MOZILLA || providerRootCA == RootCAProvider.ANDROID) {
+                            if (pemFile == null) {
+                                pemFile = File(app.cacheDir, "naiveproxy_" + Uuid.generateV4().toHexString() + ".pem").apply {
+                                    parentFile?.mkdirs()
+                                    writeBytes(if (providerRootCA == RootCAProvider.MOZILLA) {
+                                        app.assets.open("mozilla_included.pem").use { it.readBytes() }
+                                    } else {
+                                        app.certificates()
+                                    })
+                                    cacheFiles.add(this)
+                                }
+                            }
+                            env["SSL_CERT_FILE"] = pemFile.canonicalPath
+                            // disable system directories
+                            env["SSL_CERT_DIR"] = "/not_exists"
                         }
                         val commands = mutableListOf(
-                            initPlugin("naive-plugin").path, configFile.absolutePath
+                            initPlugin("naive-plugin").path, configFile.canonicalPath
                         )
                         processes.start(commands, env)
                     }

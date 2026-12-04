@@ -44,6 +44,7 @@ import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.Key.MODE_VPN
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.utils.PackageCache
@@ -160,6 +161,36 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
         val serviceMode = findPreference<ListPreference>(Key.SERVICE_MODE)!!
         val tunImplementation = findPreference<ListPreference>(Key.TUN_IMPLEMENTATION)!!
+        val localKeepalive = listOf(
+            TcpKeepaliveSetting.LocalTcpKeepaliveIdle, TcpKeepaliveSetting.LocalTcpKeepaliveInterval,
+        ).map { findPreference<EditTextPreference>(it.key)!! }
+        fun updateLocalKeepalive(mode: String, stack: Int) {
+            localKeepalive.forEach { it.isEnabled = mode == MODE_VPN && stack == TunImplementation.SYSTEM }
+        }
+        updateLocalKeepalive(serviceMode.value, tunImplementation.value.toInt())
+        for ((setting, description) in listOf(
+            TcpKeepaliveSetting.LocalTcpKeepaliveIdle to R.string.local_tcp_keepalive_idle_summary,
+            TcpKeepaliveSetting.LocalTcpKeepaliveInterval to R.string.local_tcp_keepalive_interval_summary,
+            TcpKeepaliveSetting.OutboundTcpKeepaliveIdle to R.string.outbound_tcp_keepalive_idle_summary,
+            TcpKeepaliveSetting.OutboundTcpKeepaliveInterval to R.string.outbound_tcp_keepalive_interval_summary,
+        )) {
+            val pref = findPreference<EditTextPreference>(setting.key)!!
+            val rangeHint = getString(R.string.tcp_keepalive_range, setting.range.first, setting.range.last)
+            pref.dialogMessage = getString(R.string.tcp_keepalive_dialog, rangeHint)
+            pref.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+            pref.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
+                getString(description, setting.parse(it.text) ?: setting.defaultSeconds)
+            }
+            pref.setOnPreferenceChangeListener { _, value ->
+                if (setting.parse(value as String) == null) {
+                    snackbar(rangeHint).show()
+                    false
+                } else {
+                    needReload()
+                    true
+                }
+            }
+        }
         val mtu = findPreference<EditTextPreference>(Key.MTU)!!
         val enableVPNInterfaceIPv6Address = findPreference<SwitchPreference>(Key.ENABLE_VPN_INTERFACE_IPV6_ADDRESS)!!
         val allowAppsBypassVpn = findPreference<SwitchPreference>(Key.ALLOW_APPS_BYPASS_VPN)!!
@@ -169,6 +200,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         val appTrafficStatistics = findPreference<SwitchPreference>(Key.APP_TRAFFIC_STATISTICS)!!
         serviceMode.setOnPreferenceChangeListener { _, newValue ->
             newValue as String
+            updateLocalKeepalive(newValue, tunImplementation.value.toInt())
             tunImplementation.isEnabled = newValue == MODE_VPN
             mtu.isEnabled = newValue == MODE_VPN
             enableVPNInterfaceIPv6Address.isEnabled = newValue == MODE_VPN
@@ -216,6 +248,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
                     setPositiveButton(android.R.string.ok, null)
                 }.show()
             }
+            updateLocalKeepalive(serviceMode.value, newValue.toInt())
             enablePcap.isEnabled = serviceMode.value == MODE_VPN && newValue.toInt() == TunImplementation.GVISOR
             if (SagerNet.started) {
                 runOnDefaultDispatcher {
@@ -226,6 +259,34 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         }
         mtu.isEnabled = serviceMode.value == MODE_VPN
         mtu.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        findPreference<EditTextPreference>(Key.CONNECTION_TEST_CONCURRENCY)!!.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        findPreference<EditTextPreference>(Key.CONNECTION_TEST_TIMEOUT)!!.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        for (key in listOf(Key.SPEED_TEST_MAX_SIZE, Key.SPEED_TEST_DURATION, Key.SPEED_TEST_CONNECT_TIMEOUT, Key.SPEED_TEST_CONCURRENCY, Key.SPEED_TEST_CONNECTIONS)) {
+            findPreference<EditTextPreference>(key)!!.setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        // The value, and what it does to the result, which is not obvious.
+        for ((key, summary) in listOf(
+            Key.SPEED_TEST_DURATION to R.string.speed_test_duration_summary,
+            Key.SPEED_TEST_CONCURRENCY to R.string.speed_test_concurrency_summary,
+            Key.SPEED_TEST_CONNECTIONS to R.string.speed_test_connections_summary,
+        )) {
+            findPreference<EditTextPreference>(key)!!.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
+                getString(summary, it.text.orEmpty())
+            }
+        }
+        findPreference<EditTextPreference>(Key.REALITY_CLIENT_VERSION)!!.setOnPreferenceChangeListener { _, value ->
+            val text = value as String
+            val parts = text.split('.')
+            if (parts.size != 3 || parts.any { part ->
+                part.isEmpty() || part.any { it !in '0'..'9' } || part.toIntOrNull() !in 0..255
+            }) {
+                snackbar(R.string.reality_client_version_invalid).show()
+                false
+            } else {
+                needReload()
+                true
+            }
+        }
         mtu.onPreferenceChangeListener = reloadListener
         enableVPNInterfaceIPv6Address.isEnabled = serviceMode.value == MODE_VPN
         enableVPNInterfaceIPv6Address.onPreferenceChangeListener = reloadListener
@@ -242,7 +303,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
                 val path = File(
                     app.getExternalFilesDir(null)?.apply { mkdirs() } ?: app.filesDir,
                     "pcap"
-                ).absolutePath
+                ).canonicalPath
                 MaterialAlertDialogBuilder(requireContext()).apply {
                     setTitle(R.string.pcap)
                     setMessage(resources.getString(R.string.pcap_notice, path))
@@ -601,7 +662,14 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
         findPreference<EditTextPreference>(Key.PPROF_SERVER)!!.apply {
             isVisible = DataStore.enableDebug
-            onPreferenceChangeListener = reloadListener
+        }
+
+        findPreference<EditTextPreference>(Key.GODEBUG)!!.apply {
+            isVisible = DataStore.enableDebug
+        }
+
+        findPreference<EditTextPreference>(Key.ENVIRONMENT_VARIABLES)!!.apply {
+            isVisible = DataStore.enableDebug
         }
 
         findPreference<EditTextPreference>(Key.EXPERIMENTAL_FLAGS)!!.isVisible = DataStore.enableDebug

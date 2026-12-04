@@ -190,11 +190,13 @@
         <item />
         <item>TCP</item>
         <item>UDP</item>
+        <item>TCP,UDP</item>
     </string-array>
     <string-array name="route_protocol_value">
         <item />
         <item>tcp</item>
         <item>udp</item>
+        <item>tcp,udp</item>
     </string-array>
     <string-array name="outbound_entry">
         <item>@string/route_proxy</item>
@@ -322,6 +324,7 @@
         <item>@string/disable</item>
         <item>500ms</item>
         <item>1s</item>
+        <item>2s</item>
         <item>3s</item>
         <item>10s</item>
     </string-array>
@@ -330,6 +333,7 @@
         <item>0</item>
         <item>500</item>
         <item>1000</item>
+        <item>2000</item>
         <item>3000</item>
         <item>10000</item>
     </string-array>
@@ -390,6 +394,7 @@
     <string-array name="rules_dat_provider_entry">
         <item>v2fly</item>
         <item>Loyalsoldier/v2ray-rules-dat</item>
+        <item>XTLS/Xray-rules-dat</item>
         <item>runetfreedom/russia-v2ray-rules-dat</item>
         <item>Chocolate4U/Iran-v2ray-rules</item>
         <item>@string/route_rules_custom</item>
@@ -398,6 +403,7 @@
     <string-array name="rules_dat_provider_value">
         <item>0</item>
         <item>1</item>
+        <item>5</item>
         <item>4</item>
         <item>2</item>
         <item>3</item>
@@ -486,6 +492,7 @@
         <item>Chrome_120_PQ</item>
         <item>Chrome_131</item>
         <item>Chrome_133</item>
+        <item>Chrome_155</item>
         <item>IOS_11_1</item>
         <item>IOS_12_1</item>
         <item>IOS_13</item>
@@ -536,6 +543,7 @@
         <item>hellochrome_120_pq</item>
         <item>hellochrome_131</item>
         <item>hellochrome_133</item>
+        <item>hellochrome_155</item>
         <item>helloios_11_1</item>
         <item>helloios_12_1</item>
         <item>helloios_13</item>
@@ -548,7 +556,60 @@
         <item>hello360_11_0</item>
     </string-array>
 
+    <string-array name="reality_fingerprint_entry">
+        <item>@string/disable</item>
+        <item>chrome</item>
+        <item>firefox</item>
+        <item>safari</item>
+        <item>ios</item>
+        <item>edge</item>
+        <item>qq</item>
+        <item>random</item>
+        <item>randomized</item>
+        <item>randomizednoalpn</item>
+        <item>hellofirefox_120</item>
+        <item>hellofirefox_148</item>
+        <item>hellochrome_120</item>
+        <item>hellochrome_131</item>
+        <item>hellochrome_133</item>
+        <item>hellochrome_155</item>
+        <item>helloios_13</item>
+        <item>helloios_14</item>
+        <item>helloedge_106</item>
+        <item>hellosafari_26_3</item>
+        <item>hello360_11_0</item>
+        <item>helloqq_11_1</item>
+        <item>hellogolang</item>
+        <item>hellorandomized</item>
+        <item>hellorandomizedalpn</item>
+        <item>hellorandomizednoalpn</item>
+        <item>hellofirefox_auto</item>
+        <item>hellofirefox_63</item>
+        <item>hellofirefox_65</item>
+        <item>hellofirefox_99</item>
+        <item>hellofirefox_102</item>
+        <item>hellofirefox_105</item>
+        <item>hellochrome_auto</item>
+        <item>hellochrome_70</item>
+        <item>hellochrome_72</item>
+        <item>hellochrome_83</item>
+        <item>hellochrome_87</item>
+        <item>hellochrome_96</item>
+        <item>hellochrome_100</item>
+        <item>hellochrome_102</item>
+        <item>hellochrome_106_shuffle</item>
+        <item>helloios_auto</item>
+        <item>helloedge_85</item>
+        <item>helloedge_auto</item>
+        <item>hellosafari_16_0</item>
+        <item>hellosafari_auto</item>
+        <item>helloqq_auto</item>
+        <item>hellochrome_115_pq</item>
+        <item>hellochrome_120_pq</item>
+    </string-array>
+
     <string-array name="reality_fingerprint_value">
+        <item />
         <item>chrome</item>
         <item>firefox</item>
         <item>safari</item>
@@ -602,6 +663,15 @@
         <item>@string/group_order_origin</item>
         <item>@string/group_order_by_name</item>
         <item>@string/group_order_by_delay</item>
+        <item>@string/group_order_by_speed</item>
+    </string-array>
+
+    <!-- GroupOrder: the fork's own orders are numbered apart from upstream's. -->
+    <string-array name="group_order_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>1000</item>
     </string-array>
 
     <string-array name="ssh_auth_type">
@@ -644,9 +714,9 @@
     </string-array>
 
     <string-array name="root_ca_provider_entry">
-        <item>@string/root_ca_mozilla</item>
-        <item>@string/root_ca_system</item>
-        <item>@string/root_ca_system_and_user</item>
+        <item>Mozilla</item>
+        <item>Go</item>
+        <item>Android</item>
         <item>@string/route_rules_custom</item>
     </string-array>
 
@@ -915,11 +985,26 @@
         <item>unsafe-raw</item>
     </string-array>
 
+    <string-array name="warp_masque_mode_entry">
+        <item>@string/warp_masque_mode_quic</item>
+        <item>@string/warp_masque_mode_http2</item>
+    </string-array>
+
+    <string-array name="warp_masque_mode_value">
+        <item>quic</item>
+        <item>http2</item>
+    </string-array>
+
     <string-array name="stun_test_type">
         <item>@string/stun_test</item>
         <item>@string/stun_legacy_test</item>
         <item>@string/udp</item>
         <item>@string/tcp</item>
+    </string-array>
+
+    <string-array name="masque_transport_layer_encryption_value">
+        <item/>
+        <item>tls</item>
     </string-array>
 
 </resources>

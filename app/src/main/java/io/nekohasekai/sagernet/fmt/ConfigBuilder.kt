@@ -47,6 +47,7 @@ import io.nekohasekai.sagernet.fmt.hysteria2.Hysteria2Bean
 import io.nekohasekai.sagernet.fmt.internal.BalancerBean
 import io.nekohasekai.sagernet.fmt.internal.ConfigBean
 import io.nekohasekai.sagernet.fmt.juicity.JuicityBean
+import io.nekohasekai.sagernet.fmt.masque.MASQUEBean
 import io.nekohasekai.sagernet.fmt.mieru.MieruBean
 import io.nekohasekai.sagernet.fmt.shadowquic.ShadowQUICBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
@@ -78,6 +79,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.KcpObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.LazyInboundConfigurationObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.LazyOutboundConfigurationObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.LogObject
+import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.LoopbackOutboundConfigurationObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.MeekObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.MekyaObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.MultiObservatoryObject
@@ -103,12 +105,13 @@ import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.WebSocketObject
 import io.nekohasekai.sagernet.fmt.v2ray.V2RayConfig.WireGuardOutboundConfigurationObject
 import io.nekohasekai.sagernet.fmt.v2ray.VLESSBean
 import io.nekohasekai.sagernet.fmt.v2ray.VMessBean
+import io.nekohasekai.sagernet.fmt.v2ray.getXrayRange
+import io.nekohasekai.sagernet.fmt.warpmasque.WarpMasqueBean
 import io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.getArray
 import io.nekohasekai.sagernet.ktx.getBoolean
 import io.nekohasekai.sagernet.ktx.getBooleanProperty
-import io.nekohasekai.sagernet.ktx.getInt
 import io.nekohasekai.sagernet.ktx.getObject
 import io.nekohasekai.sagernet.ktx.getString
 import io.nekohasekai.sagernet.ktx.getStringArray
@@ -120,7 +123,6 @@ import io.nekohasekai.sagernet.ktx.mkPort
 import io.nekohasekai.sagernet.ktx.parseJson
 import io.nekohasekai.sagernet.ktx.toHysteriaPort
 import io.nekohasekai.sagernet.ktx.unescapeLineFeed
-import io.nekohasekai.sagernet.ktx.uuidOrGenerate
 import io.nekohasekai.sagernet.utils.PackageCache
 import kotlin.io.encoding.Base64
 import libexclavecore.Libexclavecore
@@ -142,6 +144,24 @@ const val TAG_DNS_IN = "dns-in"
 const val TAG_DNS_OUT = "dns-out"
 
 const val TAG_DNS_DIRECT = "dns-direct"
+
+// A balancer selects its outbounds by tag prefix, so the tag of anything a
+// balancer can select must not be the prefix of any other tag. The profile id is
+// closed with a bracket, so that 5 does not also select 50, and the hops inside a
+// chain are named apart from its head, so that a chain's head does not also
+// select its own inner hops, which would bypass the rest of the chain.
+const val TAG_HOP = "hop"
+const val TAG_LOOPBACK = "loopback"
+
+fun globalOutboundTag(profileId: Long) = "$TAG_AGENT-global-[$profileId]"
+fun chainOutboundTag(tagOutbound: String, profileId: Long) = "$tagOutbound-chain-[$profileId]"
+fun hopOutboundTag(tagOutbound: String, profileId: Long) = "$TAG_HOP-$tagOutbound-$profileId"
+
+/** The profile a balancer candidate's tag was made for, or null for any other tag. */
+fun profileIdOfOutboundTag(tag: String): Long? {
+    val marker = listOf("-global-[", "-chain-[").firstOrNull { tag.contains(it) } ?: return null
+    return tag.substringAfter(marker).substringBefore(']').toLongOrNull()
+}
 
 const val LOCALHOST = "127.0.0.1"
 const val LOCALHOST6 = "::1"
@@ -231,7 +251,9 @@ fun buildV2RayConfig(
             group.frontProxy.takeIf { it > 0L }?.let { id ->
                 SagerDatabase.proxyDao.getById(id)?.let {
                     when (it.type) {
-                        ProxyEntity.TYPE_BALANCER -> error("balancer can not be the front proxy")
+                        // Not a hop of its own: buildChain() dials the chain's
+                        // entry through it, see groupFrontBalancer().
+                        ProxyEntity.TYPE_BALANCER -> {}
                         ProxyEntity.TYPE_CHAIN -> list.addAll(it.resolveChainRecursively().asReversed())
                         else -> {
                             if (it.type == ProxyEntity.TYPE_CONFIG && it.configBean!!.type == "v2ray") error("custom config can not be the front proxy")
@@ -255,6 +277,20 @@ fun buildV2RayConfig(
             }
         }
         return list
+    }
+
+    /**
+     * The balancer this proxy's group puts in front of it, if the group's front
+     * proxy is one. A balancer cannot be a hop, since a hop dials through an
+     * outbound, so the chain's entry is dialed through a loopback to it instead.
+     */
+    fun ProxyEntity.groupFrontBalancer(): ProxyEntity? {
+        if (type == ProxyEntity.TYPE_BALANCER || type == ProxyEntity.TYPE_CHAIN) return null
+        if (type == ProxyEntity.TYPE_CONFIG && configBean!!.type == "v2ray") return null
+        val group = SagerDatabase.groupDao.getById(groupId) ?: return null
+        return group.frontProxy.takeIf { it > 0L }
+            ?.let { SagerDatabase.proxyDao.getById(it) }
+            ?.takeIf { it.type == ProxyEntity.TYPE_BALANCER }
     }
 
     val routeMode = DataStore.routeMode
@@ -290,7 +326,8 @@ fun buildV2RayConfig(
     val destinationOverride = DataStore.destinationOverride
     val trafficStatistics = !forTest && DataStore.profileTrafficStatistics
     var hasTagDirect = false
-    var directNeedsInterruption = false
+    val singUotEnabled = DataStore.experimentalFlagsProperties.getBooleanProperty("singuot")
+    val singMuxEnabled = DataStore.experimentalFlagsProperties.getBooleanProperty("singmux")
 
     val shouldDumpUID = extraRules.any { it.packages.isNotEmpty() || it.customPackageNames.isNotEmpty() }
     val alerts = mutableListOf<Pair<Int, String>>()
@@ -575,10 +612,20 @@ fun buildV2RayConfig(
         var rootBalancer: RoutingObject.RuleObject? = null
         var rootObserver: MultiObservatoryObject.MultiObservatoryItem? = null
 
+        // A balancer a chain's entry is dialed through, reached by a loopback
+        // outbound that hands the connection back to routing under its own
+        // inbound tag, where a rule sends it to the balancer.
+        class FrontBalancer(val loopbackTag: String, val balancerTag: String)
+        // Assigned once buildChain() exists, which it needs to build the balancer.
+        lateinit var frontBalancerFor: (ProxyEntity) -> FrontBalancer
+
         fun buildChain(
             tagOutbound: String,
             profileList: List<ProxyEntity>,
             isBalancer: Boolean,
+            // A balancer to dial the chain's entry through. Never set for a
+            // balancer itself, whose candidates are chains built on their own.
+            frontBalancer: ProxyEntity? = null,
             balancer: () -> BalancerBean?,
         ): String {
             var pastExternal = false
@@ -587,8 +634,13 @@ fun buildV2RayConfig(
             lateinit var pastInboundTag: String
             val chainMap = LinkedHashMap<Triple<Int, String, String>, ProxyEntity>()
             indexMap.add(IndexEntity(isBalancer, chainMap))
-            val chainOutbounds = ArrayList<OutboundObject>()
+            // The tags a balancer chooses between. A candidate already built
+            // for another chain or balancer is reused, and still a candidate.
+            val candidateTags = ArrayList<String>()
             var chainOutbound = ""
+            // The rule an external entry's mapping is routed by, which a front
+            // balancer takes over.
+            var entryMappingRule: RoutingObject.RuleObject? = null
 
             profileList.forEachIndexed { index, proxyEntity ->
                 val bean = proxyEntity.requireBean()
@@ -597,14 +649,20 @@ fun buildV2RayConfig(
                 val tagIn: String
                 var needGlobal: Boolean
 
-                if (isBalancer || index == profileList.lastIndex && !pastExternal) {
-                    tagIn = "$TAG_AGENT-global-${proxyEntity.id}"
+                // The entry of a chain is shared between chains as a global
+                // outbound, unless it is dialed through a front balancer, which
+                // is particular to this chain.
+                if (isBalancer || index == profileList.lastIndex && !pastExternal && frontBalancer == null) {
+                    tagIn = globalOutboundTag(proxyEntity.id)
                     needGlobal = true
                 } else {
                     tagIn = if (index == 0) tagOutbound else {
-                        "$tagOutbound-${proxyEntity.id}"
+                        hopOutboundTag(tagOutbound, proxyEntity.id)
                     }
                     needGlobal = false
+                }
+                if (isBalancer) {
+                    candidateTags.add(tagIn)
                 }
 
                 if (index == 0) {
@@ -647,11 +705,8 @@ fun buildV2RayConfig(
                                         pass = password
                                     })
                                 })
-                                if (proxyEntity.naiveBean != null && proxyEntity.naiveBean!!.singUoT && DataStore.experimentalFlagsProperties.getBooleanProperty( "singuot")) {
+                                if (proxyEntity.naiveBean != null && proxyEntity.naiveBean!!.singUoT && singUotEnabled) {
                                     uot = true
-                                }
-                                if (proxyEntity.naiveBean != null) {
-                                    directNeedsInterruption = true
                                 }
                             })
                         }
@@ -668,7 +723,7 @@ fun buildV2RayConfig(
                                                     port = bean.serverPort
                                                     users = listOf(VMessOutboundConfigurationObject.ServerObject.UserObject()
                                                         .apply {
-                                                            id = uuidOrGenerate(bean.uuid)
+                                                            id = bean.uuid
                                                             if (bean.alterId > 0) {
                                                                 alterId = bean.alterId
                                                             }
@@ -706,7 +761,7 @@ fun buildV2RayConfig(
                                                     port = bean.serverPort
                                                     users = listOf(VLESSOutboundConfigurationObject.ServerObject.UserObject()
                                                         .apply {
-                                                            id = uuidOrGenerate(bean.uuid)
+                                                            id = bean.uuid
                                                             encryption = bean.encryption
                                                             if (bean.flow.isNotEmpty()) {
                                                                 flow = bean.flow
@@ -783,7 +838,7 @@ fun buildV2RayConfig(
                                                         }
                                                     }
                                                 }
-                                                if (bean.singUoT && DataStore.experimentalFlagsProperties.getBooleanProperty( "singuot")) {
+                                                if (bean.singUoT && singUotEnabled) {
                                                     uot = bean.singUoT
                                                 }
                                             })
@@ -796,20 +851,20 @@ fun buildV2RayConfig(
                                             servers = listOf(SocksOutboundConfigurationObject.ServerObject().apply {
                                                 address = bean.serverAddress
                                                 port = bean.serverPort
-                                                if (bean.username.isNotEmpty() || bean.password.isNotEmpty() && bean.protocol == SOCKSBean.PROTOCOL_SOCKS5) {
+                                                if ((bean.username.isNotEmpty() || bean.password.isNotEmpty()) && bean.protocol == SOCKSBean.PROTOCOL_SOCKS5) {
                                                     users = listOf(SocksOutboundConfigurationObject.ServerObject.UserObject().apply {
                                                         user = bean.username
                                                         pass = bean.password
                                                     })
                                                 }
-                                                if (bean.protocol == SOCKSBean.PROTOCOL_SOCKS4 || bean.protocol == SOCKSBean.PROTOCOL_SOCKS4A && bean.username.isNotEmpty()) {
+                                                if ((bean.protocol == SOCKSBean.PROTOCOL_SOCKS4 || bean.protocol == SOCKSBean.PROTOCOL_SOCKS4A) && bean.username.isNotEmpty()) {
                                                     users = listOf(SocksOutboundConfigurationObject.ServerObject.UserObject().apply {
                                                         user = bean.username
                                                     })
                                                 }
                                             })
                                             version = bean.protocolVersionName()
-                                            if (bean.singUoT && DataStore.experimentalFlagsProperties.getBooleanProperty("singuot")) {
+                                            if (bean.singUoT && singUotEnabled) {
                                                 uot = bean.singUoT
                                             }
                                         }
@@ -826,6 +881,12 @@ fun buildV2RayConfig(
                                                         user = bean.username
                                                         pass = bean.password
                                                     })
+                                                }
+                                                if (bean.connectUDP) {
+                                                    connectUDP = true
+                                                    if (bean.uriTemplate.isNotEmpty()) {
+                                                        uriTemplate = bean.uriTemplate
+                                                    }
                                                 }
                                             })
                                         }
@@ -900,6 +961,7 @@ fun buildV2RayConfig(
                                         }
                                         "reality" -> {
                                             realitySettings = RealityObject().apply {
+                                                version = DataStore.realityClientVersion
                                                 if (bean.sni.isNotEmpty()) {
                                                     serverName = bean.sni
                                                 }
@@ -1061,19 +1123,13 @@ fun buildV2RayConfig(
                                                     try {
                                                         parseJson(bean.splithttpExtra).asJsonObject?.also { extra ->
                                                             // fuck RPRX `extra`
-                                                            extra.getInt("scMaxEachPostBytes", ignoreCase = true)?.also {
-                                                                scMaxEachPostBytes = it.toString()
-                                                            } ?: extra.getString("scMaxEachPostBytes", ignoreCase = true)?.also {
+                                                            extra.getXrayRange("scMaxEachPostBytes")?.also {
                                                                 scMaxEachPostBytes = it
                                                             }
-                                                            extra.getInt("scMinPostsIntervalMs", ignoreCase = true)?.also {
-                                                                scMinPostsIntervalMs = it.toString()
-                                                            } ?: extra.getString("scMinPostsIntervalMs", ignoreCase = true)?.also {
+                                                            extra.getXrayRange("scMinPostsIntervalMs")?.also {
                                                                 scMinPostsIntervalMs = it
                                                             }
-                                                            extra.getInt("xPaddingBytes", ignoreCase = true)?.also {
-                                                                xPaddingBytes = it.toString()
-                                                            } ?: extra.getString("xPaddingBytes", ignoreCase = true)?.also {
+                                                            extra.getXrayRange("xPaddingBytes")?.also {
                                                                 xPaddingBytes = it
                                                             }
                                                             extra.getBoolean("noGRPCHeader", ignoreCase = true)?.also {
@@ -1089,29 +1145,19 @@ fun buildV2RayConfig(
                                                             }
                                                             extra.getObject("xmux", ignoreCase = true)?.also { xmuxSettings ->
                                                                 xmux = SplitHTTPObject.XmuxObject().apply {
-                                                                    xmuxSettings.getInt("maxConcurrency", ignoreCase = true)?.also {
-                                                                        maxConcurrency = it.toString()
-                                                                    } ?: xmuxSettings.getString("maxConcurrency", ignoreCase = true)?.also {
+                                                                    xmuxSettings.getXrayRange("maxConcurrency")?.also {
                                                                         maxConcurrency = it
                                                                     }
-                                                                    xmuxSettings.getInt("maxConnections", ignoreCase = true)?.also {
-                                                                        maxConnections = it.toString()
-                                                                    } ?: xmuxSettings.getString("maxConnections", ignoreCase = true)?.also {
+                                                                    xmuxSettings.getXrayRange("maxConnections")?.also {
                                                                         maxConnections = it
                                                                     }
-                                                                    xmuxSettings.getInt("cMaxReuseTimes", ignoreCase = true)?.also {
-                                                                        cMaxReuseTimes = it.toString()
-                                                                    } ?: xmuxSettings.getString("cMaxReuseTimes", ignoreCase = true)?.also {
+                                                                    xmuxSettings.getXrayRange("cMaxReuseTimes")?.also {
                                                                         cMaxReuseTimes = it
                                                                     }
-                                                                    xmuxSettings.getInt("hMaxRequestTimes", ignoreCase = true)?.also {
-                                                                        hMaxRequestTimes = it.toString()
-                                                                    } ?: xmuxSettings.getString("hMaxRequestTimes", ignoreCase = true)?.also {
+                                                                    xmuxSettings.getXrayRange("hMaxRequestTimes")?.also {
                                                                         hMaxRequestTimes = it
                                                                     }
-                                                                    xmuxSettings.getInt("hMaxReusableSecs", ignoreCase = true)?.also {
-                                                                        hMaxReusableSecs = it.toString()
-                                                                    } ?: xmuxSettings.getString("hMaxReusableSecs", ignoreCase = true)?.also {
+                                                                    xmuxSettings.getXrayRange("hMaxReusableSecs")?.also {
                                                                         hMaxReusableSecs = it
                                                                     }
                                                                 }
@@ -1158,9 +1204,7 @@ fun buildV2RayConfig(
                                                             extra.getString("uplinkDataKey", ignoreCase = true)?.also {
                                                                 uplinkDataKey = it
                                                             }
-                                                            extra.getInt("uplinkChunkSize", ignoreCase = true)?.also {
-                                                                uplinkChunkSize = it.toString()
-                                                            } ?: extra.getString("uplinkChunkSize", ignoreCase = true)?.also {
+                                                            extra.getXrayRange("uplinkChunkSize")?.also {
                                                                 uplinkChunkSize = it
                                                             }
                                                         }
@@ -1455,7 +1499,7 @@ fun buildV2RayConfig(
                                         congestionControl = bean.congestionControl
                                         udpRelayMode = bean.udpRelayMode
                                         if (bean.zeroRTTHandshake) zeroRTTHandshake = bean.zeroRTTHandshake
-                                        if (bean.singUDPOverStream && DataStore.experimentalFlagsProperties.getBooleanProperty("singuot")) {
+                                        if (bean.singUDPOverStream && singUotEnabled) {
                                             udpOverStream = bean.singUDPOverStream
                                         }
                                     }
@@ -1530,6 +1574,12 @@ fun buildV2RayConfig(
                                         port = bean.serverPort
                                         if (bean.username.isNotEmpty()) username = bean.username
                                         if (bean.password.isNotEmpty()) password = bean.password
+                                        if (bean.connectUDP) {
+                                            connectUDP = true
+                                            if (bean.uriTemplate.isNotEmpty()) {
+                                                uriTemplate = bean.uriTemplate
+                                            }
+                                        }
                                     }
                                 )
                                 streamSettings = StreamSettingsObject().apply {
@@ -1666,6 +1716,7 @@ fun buildV2RayConfig(
                                         }
                                         "reality" -> {
                                             realitySettings = RealityObject().apply {
+                                                version = DataStore.realityClientVersion
                                                 if (bean.sni.isNotEmpty()) {
                                                     serverName = bean.sni
                                                 }
@@ -1790,8 +1841,11 @@ fun buildV2RayConfig(
                                     reuse = bean.reuse
                                     if (version == SnellBean.VERSION_4) {
                                         obfsMode = bean.obfsMode
-                                        if (bean.obfsMode != SnellBean.OBFS_NONE && bean.obfsHost.isNotEmpty()) {
+                                        if ((bean.obfsMode == SnellBean.OBFS_HTTP || bean.obfsMode == SnellBean.OBFS_TLS) && bean.obfsHost.isNotEmpty()) {
                                             obfsHost = bean.obfsHost
+                                        }
+                                        if (bean.obfsMode == SnellBean.OBFS_HTTP && bean.obfsURI.isNotEmpty()) {
+                                            obfsURI = bean.obfsURI
                                         }
                                     }
                                     if (version == SnellBean.VERSION_6) {
@@ -1801,6 +1855,49 @@ fun buildV2RayConfig(
                                         userKey = bean.userKey
                                     }
                                 })
+                            } else if (bean is WarpMasqueBean) {
+                                protocol = "warp-masque"
+                                settings = LazyOutboundConfigurationObject(this,
+                                    V2RayConfig.WarpMasqueOutboundConfigurationObject().apply {
+                                        address = bean.serverAddress
+                                        port = bean.serverPort
+                                        if (bean.mode == WarpMasqueBean.MODE_HTTP2) {
+                                            useHTTP2 = true
+                                            http2Address = bean.http2Address.ifEmpty {
+                                                WarpMasqueBean.DEFAULT_HTTP2_ADDRESS
+                                            }
+                                        }
+                                        privateKey = bean.privateKey
+                                        if (bean.allowInsecure) {
+                                            allowInsecure = true
+                                        } else {
+                                            endpointPublicKey = bean.endpointPublicKey
+                                        }
+                                        localAddress = bean.localAddress.listByLineOrComma()
+                                        if (bean.sni.isNotEmpty()) {
+                                            serverName = bean.sni
+                                        }
+                                        if (bean.mtu > 0) {
+                                            mtu = bean.mtu
+                                        }
+                                        if (bean.keepalivePeriod > 0) {
+                                            keepalivePeriod = bean.keepalivePeriod
+                                        }
+                                        if (bean.initialPacketSize > 0) {
+                                            initialPacketSize = bean.initialPacketSize
+                                        }
+                                        if (bean.http2PingPeriod > 0) {
+                                            http2PingPeriod = bean.http2PingPeriod
+                                        }
+                                        // 0 in the profile means off, which
+                                        // the core spells as negative.
+                                        tcpKeepalivePeriod = bean.tcpKeepalivePeriod.takeIf { it > 0 } ?: -1
+                                    })
+                                // The tunnel dials on its own network stack, which needs
+                                // an address rather than a name.
+                                if (currentDomainStrategy == "AsIs") {
+                                    currentDomainStrategy = "UseIP"
+                                }
                             } else if (bean is MieruBean) {
                                 protocol = "mieru"
                                 settings = LazyOutboundConfigurationObject(this,
@@ -1887,7 +1984,7 @@ fun buildV2RayConfig(
                                         if (bean.allowInsecure) {
                                             allowInsecure = true
                                         }
-                                        if (protocol == "https") {
+                                        if (bean.protocol == "https") {
                                             val overrideFingerprint = DataStore.experimentalFlagsProperties.getProperty("overrideUTLSFingerprintForTLS")
                                             if (!overrideFingerprint.isNullOrEmpty()) {
                                                 fingerprint = overrideFingerprint
@@ -1909,6 +2006,24 @@ fun buildV2RayConfig(
                                             serverNameToVerify = bean.serverNameToVerify.listByLineOrComma()
                                         }
                                     }
+                                    if (bean.protocol == "https" && DataStore.enableFragment) {
+                                        sockopt = StreamSettingsObject.SockoptObject().apply {
+                                            tlsFragmentation = StreamSettingsObject.SockoptObject.TLSFragmentationObject().apply {
+                                                when (DataStore.fragmentMethod) {
+                                                    TLS_FRAGMENTATION_METHOD.TLS_RECORD_FRAGMENTATION -> {
+                                                        tlsRecordFragmentation = true
+                                                    }
+                                                    TLS_FRAGMENTATION_METHOD.TCP_SEGMENTATION -> {
+                                                        tcpSegmentation = true
+                                                    }
+                                                    TLS_FRAGMENTATION_METHOD.TLS_RECORD_FRAGMENTATION_AND_TCP_SEGMENTATION -> {
+                                                        tlsRecordFragmentation = true
+                                                        tcpSegmentation = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             } else if (bean is ShadowQUICBean) {
                                 protocol = "shadowquic"
@@ -1927,6 +2042,100 @@ fun buildV2RayConfig(
                                         alpn = bean.alpn.listByLineOrComma()
                                     }
                                 })
+                            } else if (bean is MASQUEBean) {
+                                protocol = "masque"
+                                settings = LazyOutboundConfigurationObject(this,
+                                    V2RayConfig.MASQUEOutboundConfigurationObject().apply {
+                                        address = bean.serverAddress
+                                        port = bean.serverPort
+                                        if (bean.username.isNotEmpty()) username = bean.username
+                                        if (bean.password.isNotEmpty()) password = bean.password
+                                        if (bean.uriTemplate.isNotEmpty()) uriTemplate = bean.uriTemplate
+                                        if (bean.http3) http3 = true
+                                        if (bean.mtu != 0) mtu = bean.mtu
+                                    }
+                                )
+                                if (bean.security == "tls") {
+                                    streamSettings = StreamSettingsObject().apply {
+                                        security = "tls"
+                                        tlsSettings = TLSObject().apply {
+                                            if (bean.sni.isNotEmpty()) {
+                                                serverName = bean.sni
+                                            }
+                                            if (bean.certificates.isNotEmpty() || bean.mtlsCertificate.isNotEmpty() || bean.mtlsCertificatePrivateKey.isNotEmpty()) {
+                                                certificates = mutableListOf()
+                                                if (bean.certificates.isNotEmpty()) {
+                                                    disableSystemRoot = true
+                                                    certificates.add(TLSObject.CertificateObject().apply {
+                                                        usage = "verify"
+                                                        certificate = bean.certificates.lines()
+                                                    })
+                                                }
+                                                if (bean.mtlsCertificate.isNotEmpty() || bean.mtlsCertificatePrivateKey.isNotEmpty()) {
+                                                    certificates.add(TLSObject.CertificateObject().apply {
+                                                        usage = "encipherment"
+                                                        certificate = bean.mtlsCertificate.lines()
+                                                        key = bean.mtlsCertificatePrivateKey.lines()
+                                                    })
+                                                }
+                                            }
+                                            if (bean.pinnedPeerCertificateSha256.isNotEmpty()) {
+                                                pinnedPeerCertificateSha256 = mutableListOf()
+                                                bean.pinnedPeerCertificateSha256.listByLineOrComma().forEach {
+                                                    pinnedPeerCertificateSha256.add(it.replace(":", ""))
+                                                }
+                                            }
+                                            if (bean.pinnedPeerCertificatePublicKeySha256.isNotEmpty()) {
+                                                pinnedPeerCertificatePublicKeySha256 = bean.pinnedPeerCertificatePublicKeySha256.listByLineOrComma()
+                                            }
+                                            if (bean.pinnedPeerCertificateChainSha256.isNotEmpty()) {
+                                                pinnedPeerCertificateChainSha256 = bean.pinnedPeerCertificateChainSha256.listByLineOrComma()
+                                            }
+                                            if (bean.allowInsecure) {
+                                                allowInsecure = true
+                                            }
+                                            if (!bean.http3) {
+                                                val overrideFingerprint = DataStore.experimentalFlagsProperties.getProperty("overrideUTLSFingerprintForTLS")
+                                                if (!overrideFingerprint.isNullOrEmpty()) {
+                                                    fingerprint = overrideFingerprint
+                                                } else if (bean.utlsFingerprint.isNotEmpty()) {
+                                                    fingerprint = bean.utlsFingerprint
+                                                }
+                                            }
+                                            if (bean.echEnabled) {
+                                                ech = TLSObject.ECHObject().apply {
+                                                    enabled = bean.echEnabled
+                                                    if (bean.echConfigList.isNotEmpty()) {
+                                                        config = bean.echConfigList
+                                                    } else if (bean.echQueryName.isNotEmpty()) {
+                                                        queryDomain = bean.echQueryName
+                                                    }
+                                                }
+                                            }
+                                            if (bean.serverNameToVerify.isNotEmpty()) {
+                                                serverNameToVerify = bean.serverNameToVerify.listByLineOrComma()
+                                            }
+                                        }
+                                        if (!bean.http3 && DataStore.enableFragment) {
+                                            sockopt = StreamSettingsObject.SockoptObject().apply {
+                                                tlsFragmentation = StreamSettingsObject.SockoptObject.TLSFragmentationObject().apply {
+                                                    when (DataStore.fragmentMethod) {
+                                                        TLS_FRAGMENTATION_METHOD.TLS_RECORD_FRAGMENTATION -> {
+                                                            tlsRecordFragmentation = true
+                                                        }
+                                                        TLS_FRAGMENTATION_METHOD.TCP_SEGMENTATION -> {
+                                                            tcpSegmentation = true
+                                                        }
+                                                        TLS_FRAGMENTATION_METHOD.TLS_RECORD_FRAGMENTATION_AND_TCP_SEGMENTATION -> {
+                                                            tlsRecordFragmentation = true
+                                                            tcpSegmentation = true
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (bean is StandardV2RayBean && bean.mux) {
                                 mux = OutboundObject.MuxObject().apply {
@@ -1943,7 +2152,7 @@ fun buildV2RayConfig(
                                 }
                             }
                             if ((bean is ShadowsocksBean || bean is TrojanBean || bean is VMessBean || bean is VLESSBean)
-                                && bean.singMux && DataStore.experimentalFlagsProperties.getBooleanProperty("singmux")) {
+                                && bean.singMux && singMuxEnabled) {
                                 smux = OutboundObject.SmuxObject().apply {
                                     enabled = bean.singMux
                                     protocol = bean.singMuxProtocol
@@ -2001,7 +2210,6 @@ fun buildV2RayConfig(
                     val mappingPort = mkPort()
                     bean.finalAddress = LOCALHOST
                     bean.finalPort = mappingPort
-                    bean.isChain = true
 
                     inbounds.add(InboundObject().apply {
                         listen = LOCALHOST
@@ -2013,11 +2221,13 @@ fun buildV2RayConfig(
                                 address = bean.serverAddress
                                 network = bean.network()
                                 port = bean.serverPort
+                                if (!forExport && DataStore.interruptReusedConnections && proxyEntity.naiveBean != null) {
+                                    interruptConnections = true
+                                }
                             })
-
                         pastInboundTag = tag
                     })
-                } else if (bean.canMapping() && proxyEntity.needExternal()) {
+                } else if (proxyEntity.needExternal()) {
                     val mappingPort = mkPort()
                     bean.finalAddress = LOCALHOST
                     bean.finalPort = mappingPort
@@ -2032,134 +2242,116 @@ fun buildV2RayConfig(
                                 address = bean.serverAddress
                                 network = bean.network()
                                 port = bean.serverPort
+                                if (!forExport && DataStore.interruptReusedConnections && proxyEntity.naiveBean != null) {
+                                    interruptConnections = true
+                                }
                             })
-                        routing.rules.add(RoutingObject.RuleObject().apply {
+                        val rule = RoutingObject.RuleObject().apply {
                             type = "field"
                             inboundTag = listOf(tag)
                             outboundTag = TAG_DIRECT
-                        })
+                        }
+                        routing.rules.add(rule)
+                        if (index == profileList.lastIndex) entryMappingRule = rule
                     })
                     hasTagDirect = true
                 }
 
                 if (!needGlobal) {
                     outbounds.add(currentOutbound)
-                    chainOutbounds.add(currentOutbound)
                     pastExternal = proxyEntity.needExternal()
                     pastOutbound = currentOutbound
                 }
 
             }
 
+            // Wired only now, so that the chain's own outbounds come first: the
+            // first outbound is where anything no rule matches goes.
+            if (frontBalancer != null) {
+                val front = frontBalancerFor(frontBalancer)
+                val entry = profileList.last()
+                when {
+                    !entry.needExternal() -> pastOutbound.proxySettings = OutboundObject.ProxySettingsObject().apply {
+                        tag = front.loopbackTag
+                        transportLayer = true
+                    }
+                    // An external entry dials its mapping port, which is routed
+                    // to the balancer instead of out directly.
+                    entryMappingRule != null -> entryMappingRule!!.apply {
+                        outboundTag = null
+                        balancerTag = front.balancerTag
+                    }
+                    else -> error("${entry.displayName()} can not be dialed through the front proxy ${frontBalancer.displayName()}")
+                }
+            }
+
             if (isBalancer) {
                 val balancerBean = balancer()!!
 
-                // Check if we need to apply landing proxy for TYPE_GROUP balancer
-                val shouldUseLandingProxy = balancerBean.type == BalancerBean.TYPE_GROUP &&
-                                            balancerBean.useLandingProxy == true
+                // A balancer over a group can put each of the group's proxies
+                // behind the group's landing proxy, in front of the group's
+                // front proxy, or both. Every candidate is then a chain of its
+                // own, built in one piece: building the landing and the front
+                // in two passes used to drop the landing whenever both were on.
+                val group = if (balancerBean.type == BalancerBean.TYPE_GROUP &&
+                    (balancerBean.useLandingProxy == true || balancerBean.useFrontProxy == true)
+                ) SagerDatabase.groupDao.getById(balancerBean.groupId) else null
 
-                if (shouldUseLandingProxy) {
-                    // Get the group and landing proxy
-                    val group = SagerDatabase.groupDao.getById(balancerBean.groupId)
-                    val landingProxyEntity = if (group != null && group.landingProxy > 0L) {
-                        SagerDatabase.proxyDao.getById(group.landingProxy)
-                    } else null
-
-                    if (landingProxyEntity != null) {
-                        // Validate landing proxy
-                        when (landingProxyEntity.type) {
-                            ProxyEntity.TYPE_BALANCER -> error("balancer can not be the landing proxy")
-                            ProxyEntity.TYPE_CONFIG -> if (landingProxyEntity.configBean!!.type == "v2ray")
-                                error("custom config can not be the landing proxy")
-                        }
-                        if (!landingProxyEntity.requireBean().canMapping()) {
-                            error("${landingProxyEntity.displayName()} can be the front proxy only and can not be the landing proxy")
-                        }
-
-                        // Get landing proxy chain
-                        val landingProxyList = when (landingProxyEntity.type) {
-                            ProxyEntity.TYPE_CHAIN -> landingProxyEntity.resolveChainRecursively()
-                            else -> mutableListOf(landingProxyEntity)
-                        }
-
-                        // For each proxy in profileList, we need to create a chain with landing proxy
-                        // We'll rebuild chainOutbounds with chains
-                        val originalProxies = profileList.toList()
-                        chainOutbounds.clear()
-
-                        for (mainProxy in originalProxies) {
-                            // Create a chain: landingProxyList + mainProxy
-                            // Landing proxy goes first to bypass whitelists, then mainProxy
-                            val chainList = landingProxyList.toMutableList()
-                            chainList.add(mainProxy)
-
-                            // Build this chain as a sub-chain
-                            val chainTag = buildChain(
-                                "$tagOutbound-chain-${mainProxy.id}",
-                                chainList,
-                                false, // not a balancer
-                                { null }
-                            )
-
-                            // Find the first outbound of this chain and add it to chainOutbounds
-                            val chainFirstOutbound = outbounds.findLast { it.tag == chainTag }
-                            if (chainFirstOutbound != null) {
-                                chainOutbounds.add(chainFirstOutbound)
-                            }
-                        }
+                val landingProxyEntity = group?.takeIf { balancerBean.useLandingProxy == true }
+                    ?.landingProxy?.takeIf { it > 0L }?.let { id ->
+                        SagerDatabase.proxyDao.getById(id) ?: error("landing proxy not found for ${group?.displayName()}")
                     }
-                }
+                val frontProxyEntity = group?.takeIf { balancerBean.useFrontProxy == true }
+                    ?.frontProxy?.takeIf { it > 0L }?.let { id ->
+                        SagerDatabase.proxyDao.getById(id) ?: error("front proxy not found for ${group?.displayName()}")
+                    }
 
-                // Check if we need to apply front proxy for TYPE_GROUP balancer
-                val shouldUseFrontProxy = balancerBean.type == BalancerBean.TYPE_GROUP &&
-                                            balancerBean.useFrontProxy == true
-
-                if (shouldUseFrontProxy) {
-                    // Get the group and front proxy
-                    val group = SagerDatabase.groupDao.getById(balancerBean.groupId)
-                    val frontProxyEntity = if (group != null && group.frontProxy > 0L) {
-                        SagerDatabase.proxyDao.getById(group.frontProxy)
-                    } else null
-
-                    if (frontProxyEntity != null) {
-                        // Validate front proxy
-                        when (frontProxyEntity.type) {
-                            ProxyEntity.TYPE_BALANCER -> error("balancer can not be the front proxy")
-                            ProxyEntity.TYPE_CONFIG -> if (frontProxyEntity.configBean!!.type == "v2ray")
-                                error("custom config can not be the front proxy")
-                        }
-
-                        // Get front proxy chain
-                        val frontProxyList = when (frontProxyEntity.type) {
-                            ProxyEntity.TYPE_CHAIN -> frontProxyEntity.resolveChainRecursively()
-                            else -> mutableListOf(frontProxyEntity)
-                        }
-
-                        // For each proxy in profileList, we need to create a chain with front proxy
-                        // We'll rebuild chainOutbounds with chains
-                        val originalProxies = profileList.toList()
-                        chainOutbounds.clear()
-
-                        for (mainProxy in originalProxies) {
-                            // Create a chain: mainProxy + frontProxyList
-                            // Main proxy goes first, then front proxy
-                            val chainList = mutableListOf(mainProxy)
-                            chainList.addAll(frontProxyList)
-
-                            // Build this chain as a sub-chain
-                            val chainTag = buildChain(
-                                "$tagOutbound-chain-${mainProxy.id}",
-                                chainList,
-                                false, // not a balancer
-                                { null }
-                            )
-
-                            // Find the first outbound of this chain and add it to chainOutbounds
-                            val chainFirstOutbound = outbounds.findLast { it.tag == chainTag }
-                            if (chainFirstOutbound != null) {
-                                chainOutbounds.add(chainFirstOutbound)
+                if (landingProxyEntity != null || frontProxyEntity != null) {
+                    // buildChain() takes a chain from its exit to its entry, and
+                    // a chain profile lists its proxies from the entry, so both
+                    // are reversed, as resolveChain() does for a single proxy.
+                    // Taken as listed, a two proxy landing chain came out with
+                    // its hops swapped, exiting from the wrong one.
+                    val landingHops = landingProxyEntity?.let {
+                        when (it.type) {
+                            ProxyEntity.TYPE_BALANCER -> error("balancer can not be the landing proxy")
+                            ProxyEntity.TYPE_CONFIG -> if (it.configBean!!.type == "v2ray") {
+                                error("custom config can not be the landing proxy")
                             }
                         }
+                        if (!it.requireBean().canMapping()) {
+                            error("${it.displayName()} can be the front proxy only and can not be the landing proxy")
+                        }
+                        when (it.type) {
+                            ProxyEntity.TYPE_CHAIN -> it.resolveChainRecursively().asReversed()
+                            else -> listOf(it)
+                        }
+                    }.orEmpty()
+                    // A balancer as the front proxy is not a hop: each chain's
+                    // entry is dialed through it instead.
+                    val frontBalancer = frontProxyEntity?.takeIf { it.type == ProxyEntity.TYPE_BALANCER }
+                    val frontHops = frontProxyEntity?.takeIf { frontBalancer == null }?.let {
+                        if (it.type == ProxyEntity.TYPE_CONFIG && it.configBean!!.type == "v2ray") {
+                            error("custom config can not be the front proxy")
+                        }
+                        when (it.type) {
+                            ProxyEntity.TYPE_CHAIN -> it.resolveChainRecursively().asReversed()
+                            else -> listOf(it)
+                        }
+                    }.orEmpty()
+
+                    candidateTags.clear()
+                    for (mainProxy in profileList) {
+                        val chainList = ArrayList<ProxyEntity>(landingHops.size + 1 + frontHops.size)
+                        chainList.addAll(landingHops)
+                        chainList.add(mainProxy)
+                        chainList.addAll(frontHops)
+                        candidateTags.add(buildChain(
+                            chainOutboundTag(tagOutbound, mainProxy.id),
+                            chainList,
+                            false,
+                            frontBalancer,
+                        ) { null })
                     }
                 }
 
@@ -2171,7 +2363,7 @@ fun buildV2RayConfig(
                         probeInterval = "${balancerBean.probeInterval}s"
                     }
                     enableConcurrency = true
-                    subjectSelector = HashSet(chainOutbounds.map { it.tag })
+                    subjectSelector = HashSet(candidateTags)
                 }
                 val observatoryItem = MultiObservatoryObject.MultiObservatoryItem().apply {
                     tag = "observer-$tagOutbound"
@@ -2189,7 +2381,7 @@ fun buildV2RayConfig(
                 if (routing.balancers == null) routing.balancers = ArrayList()
                 routing.balancers.add(RoutingObject.BalancerObject().apply {
                     tag = "balancer-$tagOutbound"
-                    selector = chainOutbounds.map { it.tag }
+                    selector = candidateTags.toList()
                     if (multiObservatory == null) {
                         multiObservatory = MultiObservatoryObject().apply {
                             observers = mutableListOf()
@@ -2229,10 +2421,41 @@ fun buildV2RayConfig(
 
         }
 
+        val frontBalancers = HashMap<Long, FrontBalancer>()
+        val frontBalancersBuilding = HashSet<Long>()
+        frontBalancerFor = { entity ->
+            frontBalancers[entity.id] ?: run {
+                // A balancer's candidates can sit behind their group's front
+                // proxy in turn, which may be this very balancer.
+                if (!frontBalancersBuilding.add(entity.id)) {
+                    error("the front proxy ${entity.displayName()} ends up in front of itself")
+                }
+                val tagOutbound = "$TAG_AGENT-front-${entity.id}"
+                buildChain(tagOutbound, entity.resolveChain(), true) { entity.balancerBean }
+                val loopbackTag = "$TAG_LOOPBACK-front-${entity.id}"
+                outbounds.add(OutboundObject().apply {
+                    tag = loopbackTag
+                    protocol = "loopback"
+                    settings = LazyOutboundConfigurationObject(this,
+                        LoopbackOutboundConfigurationObject().apply {
+                            inboundTag = loopbackTag
+                        })
+                })
+                routing.rules.add(0, RoutingObject.RuleObject().apply {
+                    type = "field"
+                    inboundTag = listOf(loopbackTag)
+                    balancerTag = "balancer-$tagOutbound"
+                })
+                frontBalancersBuilding.remove(entity.id)
+                FrontBalancer(loopbackTag, "balancer-$tagOutbound").also { frontBalancers[entity.id] = it }
+            }
+        }
+
         val mainIsBalancer = proxy.balancerBean != null
 
         val tagProxy = buildChain(
-            TAG_AGENT, proxies, mainIsBalancer
+            TAG_AGENT, proxies, mainIsBalancer,
+            if (mainIsBalancer) null else proxy.groupFrontBalancer(),
         ) { proxy.balancerBean }
 
         val balancerMap = mutableMapOf<Long, String>()
@@ -2240,7 +2463,8 @@ fun buildV2RayConfig(
         extraProxies.forEach { (key, entities) ->
             val (id, balancer) = key
             val (isBalancer, balancerBean) = balancer
-            tagMap[id] = buildChain("$TAG_AGENT-$id", entities, isBalancer, balancerBean::value)
+            val frontBalancer = if (isBalancer) null else SagerDatabase.proxyDao.getById(id)?.groupFrontBalancer()
+            tagMap[id] = buildChain("$TAG_AGENT-$id", entities, isBalancer, frontBalancer, balancerBean::value)
             if (isBalancer) {
                 balancerMap[id] = "balancer-$TAG_AGENT-$id"
             }
@@ -2251,7 +2475,7 @@ fun buildV2RayConfig(
         for (rule in extraRules) {
             val uidList = mutableListOf<Int>()
             if (rule.packages.isNotEmpty() || rule.customPackageNames.isNotEmpty()) {
-                if (!isVpn) {
+                if (!isVpn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     alerts.add(Alerts.ROUTE_ALERT_NOT_VPN to rule.displayName())
                     continue
                 }
@@ -2357,7 +2581,9 @@ fun buildV2RayConfig(
                     balancerMap.containsKey(rule.outbound) -> {
                         balancerTag = balancerMap[rule.outbound]
                     }
-                    mainIsBalancer && rule.outbound == 0L -> balancerTag = "balancer-$TAG_AGENT"
+                    // By id as much as by "the main proxy": otherwise the rule
+                    // went to the balancer's first candidate, bypassing it.
+                    mainIsBalancer && (rule.outbound == 0L || rule.outbound == proxy.id) -> balancerTag = "balancer-$TAG_AGENT"
                     else -> {
                         outboundTag = when (val outId = rule.outbound) {
                             0L -> tagProxy
@@ -2390,13 +2616,6 @@ fun buildV2RayConfig(
             outbounds.add(OutboundObject().apply {
                 tag = TAG_DIRECT
                 protocol = "freedom"
-                if (!forExport && DataStore.interruptReusedConnections && directNeedsInterruption) {
-                    settings = LazyOutboundConfigurationObject(this,
-                        FreedomOutboundConfigurationObject().apply {
-                            interruptConnections = true
-                        }
-                    )
-                }
             })
         }
 
@@ -2495,15 +2714,12 @@ fun buildV2RayConfig(
                     // too dirty to read server addresses from a custom outbound config
                     // let users provide them manually
                     bean.serverAddresses.listByLineOrComma().forEach {
-                        when {
-                            it.isEmpty() -> {}
-                            !Libexclavecore.isIP(it) -> {
-                                bypassDomainSkipFakeDns.add("full:$it")
-                            }
+                        if (it.isNotEmpty() && !Libexclavecore.isIP(it)) {
+                            bypassDomainSkipFakeDns.add("full:$it")
                         }
                     }
                 } else {
-                    if (!Libexclavecore.isIP(serverAddress)) {
+                    if (serverAddress.isNotEmpty() && !Libexclavecore.isIP(serverAddress)) {
                         bypassDomainSkipFakeDns.add("full:$serverAddress")
                     }
                     when (bean) {
@@ -2511,7 +2727,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2520,7 +2736,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2529,7 +2745,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2538,7 +2754,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2547,7 +2763,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2556,7 +2772,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2565,7 +2781,7 @@ fun buildV2RayConfig(
                             if (bean.echEnabled && bean.echConfigList.isEmpty()) {
                                 if (bean.echQueryName.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.echQueryName}")
-                                } else {
+                                } else if (bean.sni.isNotEmpty()) {
                                     bypassDomainSkipFakeDns.add("full:${bean.sni}")
                                 }
                             }
@@ -2607,10 +2823,10 @@ fun buildV2RayConfig(
                 if (it.lowercase() != "localhost" && it.lowercase() != "fakedns") {
                     if (it.contains("://")) {
                         val url = Libexclavecore.parseURL(it)
-                        if (!Libexclavecore.isIP(url.host)) {
+                        if (url.host.isNotEmpty() && !Libexclavecore.isIP(url.host)) {
                             bypassDomainSkipFakeDns.add("full:${url.host}")
                         }
-                    } else if (!Libexclavecore.isIP(it)) {
+                    } else if (it.isNotEmpty() && !Libexclavecore.isIP(it)) {
                         bypassDomainSkipFakeDns.add("full:$it")
                     }
                 }
@@ -2622,10 +2838,10 @@ fun buildV2RayConfig(
                 if (it.lowercase() != "localhost" && it.lowercase() != "fakedns") {
                     if (it.contains("://")) {
                         val url = Libexclavecore.parseURL(it)
-                        if (!Libexclavecore.isIP(url.host)) {
+                        if (url.host.isNotEmpty() && !Libexclavecore.isIP(url.host)) {
                             bootstrapDomain.add("full:${url.host}")
                         }
-                    } else if (!Libexclavecore.isIP(it)) {
+                    } else if (it.isNotEmpty() && !Libexclavecore.isIP(it)) {
                         bootstrapDomain.add("full:$it")
                     }
                 }
@@ -2924,7 +3140,6 @@ fun buildCustomConfig(proxy: ProxyEntity, forTest: Boolean = false, forExport: B
                     routeOnly = DataStore.trafficSniffing && !DataStore.destinationOverride
                 }
             }
-            if (shouldDumpUID) dumpUID = true
         })
         inbounds.add(InboundObject().apply {
             tag = TAG_DNS_IN

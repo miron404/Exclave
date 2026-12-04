@@ -114,6 +114,13 @@ object ProfileManager {
         iterator { onUpdated(profile) }
     }
 
+    suspend fun updateSpeed(profileId: Long, speed: Long) {
+        // A test can outlive a subscription update or deletion. Write only
+        // its result and notify listeners with the current profile.
+        if (SagerDatabase.proxyDao.updateSpeed(profileId, speed) == 0) return
+        postUpdate(profileId)
+    }
+
     suspend fun updateProfile(profiles: List<ProxyEntity>) {
         SagerDatabase.proxyDao.updateProxy(profiles)
         profiles.forEach {
@@ -250,15 +257,6 @@ object ProfileManager {
                     )
                 }
                 "RU" -> {
-                    createRule(
-                        // https://habr.com/ru/articles/1020080/
-                        // Added because of the request from users. Do not rely on it.
-                        RuleEntity(
-                            name = "UID -1", // TODO: l10n
-                            customPackageNames = listOf("-1"),
-                            outbound = -1
-                        ), false
-                    )
                     createRule(
                         RuleEntity(
                             name = app.getString(R.string.route_bypass_domain, displayCountry),

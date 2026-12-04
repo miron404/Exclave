@@ -29,7 +29,11 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [ProxyGroup::class, ProxyEntity::class, RuleEntity::class, StatsEntity::class, AssetEntity::class],
-    version = 37,
+    // This fork's versions start at 1001 so that they never meet upstream's,
+    // which count up one by one: a fork version is 1000 plus how many schema
+    // changes the fork has made on top of upstream 38, upstream's own among
+    // them once merged. See SagerDatabase_Migration_38_1001.
+    version = 1002,
     autoMigrations = [AutoMigration(
         from = 12,
         to = 14,
@@ -108,6 +112,12 @@ import kotlinx.coroutines.launch
     ), AutoMigration(
         from = 36,
         to = 37,
+    ), AutoMigration(
+        from = 37,
+        to = 38,
+    ), AutoMigration(
+        from = 38,
+        to = 39,
     )]
 )
 @TypeConverters(value = [KryoConverters::class, GsonConverters::class])
@@ -129,7 +139,9 @@ abstract class SagerDatabase : RoomDatabase() {
                     SagerDatabase_Migration_8_9,
                     SagerDatabase_Migration_9_10,
                     SagerDatabase_Migration_10_11,
-                    SagerDatabase_Migration_11_12
+                    SagerDatabase_Migration_11_12,
+                    SagerDatabase_Migration_38_1001,
+                    SagerDatabase_Migration_1001_1002,
                 )
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .allowMainThreadQueries()
@@ -143,6 +155,8 @@ abstract class SagerDatabase : RoomDatabase() {
         val rulesDao get() = instance.rulesDao()
         val statsDao get() = instance.statsDao()
         val assetDao get() = instance.assetDao()
+
+        fun runInTransaction(block: () -> Unit) = instance.runInTransaction(Runnable { block() })
 
     }
 

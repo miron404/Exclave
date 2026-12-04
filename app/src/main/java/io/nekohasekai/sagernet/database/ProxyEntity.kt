@@ -43,6 +43,7 @@ import io.nekohasekai.sagernet.fmt.internal.ChainBean
 import io.nekohasekai.sagernet.fmt.internal.ConfigBean
 import io.nekohasekai.sagernet.fmt.juicity.JuicityBean
 import io.nekohasekai.sagernet.fmt.juicity.toUri
+import io.nekohasekai.sagernet.fmt.masque.MASQUEBean
 import io.nekohasekai.sagernet.fmt.mieru.MieruBean
 import io.nekohasekai.sagernet.fmt.mieru.toUri
 import io.nekohasekai.sagernet.fmt.naive.NaiveBean
@@ -60,7 +61,10 @@ import io.nekohasekai.sagernet.fmt.ssh.SSHBean
 import io.nekohasekai.sagernet.fmt.trojan.TrojanBean
 import io.nekohasekai.sagernet.fmt.trojan.toUri
 import io.nekohasekai.sagernet.fmt.trusttunnel.TrustTunnelBean
+import io.nekohasekai.sagernet.fmt.warpmasque.WarpMasqueBean
+import io.nekohasekai.sagernet.fmt.warpmasque.toUri
 import io.nekohasekai.sagernet.fmt.snell.SnellBean
+import io.nekohasekai.sagernet.ui.profile.WarpMasqueSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.SnellSettingsActivity
 import io.nekohasekai.sagernet.fmt.trusttunnel.toUri
 import io.nekohasekai.sagernet.fmt.tuic5.Tuic5Bean
@@ -106,9 +110,14 @@ data class ProxyEntity(
     var shadowquicBean: ShadowQUICBean? = null,
     var trustTunnelBean: TrustTunnelBean? = null,
     var snellBean: SnellBean? = null,
+    var masqueBean: MASQUEBean? = null,
+    var warpMasqueBean: WarpMasqueBean? = null,
     var configBean: ConfigBean? = null,
     var chainBean: ChainBean? = null,
-    var balancerBean: BalancerBean? = null
+    var balancerBean: BalancerBean? = null,
+    // Bytes per second the latest speed test measured; 0 for none, and
+    // SPEED_FAILED for a test that got nothing through.
+    @ColumnInfo(defaultValue = "0") var speed: Long = 0L,
 ) : Serializable() {
 
     companion object {
@@ -131,6 +140,21 @@ data class ProxyEntity(
         const val TYPE_SHADOWQUIC = 28
         const val TYPE_TRUSTTUNNEL = 29
         const val TYPE_SNELL = 30
+        const val TYPE_MASQUE = 31
+
+        // Far above upstream's numbers, which are handed out one by one, so
+        // that a protocol upstream adds never lands on it.
+        const val TYPE_WARP_MASQUE = 1000
+
+        /**
+         * What this fork stored WARP MASQUE profiles as before upstream added
+         * its own MASQUE and took the number. Backups made then still carry it.
+         */
+        const val TYPE_WARP_MASQUE_BEFORE_UPSTREAM = TYPE_MASQUE
+
+        /** The speed of a profile whose speed test got nothing through. */
+        const val SPEED_FAILED = -1L
+
         const val TYPE_CHAIN = 8
         const val TYPE_BALANCER = 14
         const val TYPE_CONFIG = 13
@@ -204,6 +228,9 @@ data class ProxyEntity(
 
 
     fun putByteArray(byteArray: ByteArray) {
+        if (type == TYPE_WARP_MASQUE_BEFORE_UPSTREAM && WarpMasqueBean.isSerialized(byteArray)) {
+            type = TYPE_WARP_MASQUE
+        }
         when (type) {
             TYPE_SOCKS -> socksBean = KryoConverters.socksDeserialize(byteArray)
             TYPE_HTTP -> httpBean = KryoConverters.httpDeserialize(byteArray)
@@ -224,6 +251,8 @@ data class ProxyEntity(
             TYPE_SHADOWQUIC -> shadowquicBean = KryoConverters.shadowquicDeserialize(byteArray)
             TYPE_TRUSTTUNNEL -> trustTunnelBean = KryoConverters.trusttunnelDeserialize(byteArray)
             TYPE_SNELL -> snellBean = KryoConverters.snellDeserialize(byteArray)
+            TYPE_MASQUE -> masqueBean = KryoConverters.masqueDeserialize(byteArray)
+            TYPE_WARP_MASQUE -> warpMasqueBean = KryoConverters.warpMasqueDeserialize(byteArray)
 
             TYPE_CONFIG -> configBean = KryoConverters.configDeserialize(byteArray)
             TYPE_CHAIN -> chainBean = KryoConverters.chainDeserialize(byteArray)
@@ -251,6 +280,8 @@ data class ProxyEntity(
         TYPE_SHADOWQUIC -> "ShadowQUIC"
         TYPE_TRUSTTUNNEL -> "TrustTunnel"
         TYPE_SNELL -> snellBean!!.protocolName()
+        TYPE_MASQUE -> "MASQUE"
+        TYPE_WARP_MASQUE -> "WARP MASQUE"
 
         TYPE_CHAIN -> chainName
         TYPE_CONFIG -> configName
@@ -282,6 +313,8 @@ data class ProxyEntity(
             TYPE_SHADOWQUIC -> shadowquicBean
             TYPE_TRUSTTUNNEL -> trustTunnelBean
             TYPE_SNELL -> snellBean
+            TYPE_MASQUE -> masqueBean
+            TYPE_WARP_MASQUE -> warpMasqueBean
 
             TYPE_CONFIG -> configBean
             TYPE_CHAIN -> chainBean
@@ -300,7 +333,7 @@ data class ProxyEntity(
 
     fun hasShareLink(): Boolean {
         return when (type) {
-            TYPE_SSH, TYPE_WG, TYPE_SNELL -> false
+            TYPE_SSH, TYPE_WG, TYPE_SNELL, TYPE_MASQUE -> false
             TYPE_CONFIG, TYPE_CHAIN, TYPE_BALANCER -> false
             else -> true
         }
@@ -324,6 +357,7 @@ data class ProxyEntity(
             is AnyTLSBean -> toUri()
             is TrustTunnelBean -> toUri()
             is ShadowQUICBean -> toUri()
+            is WarpMasqueBean -> toUri()
             else -> null
         }
     }
@@ -384,6 +418,8 @@ data class ProxyEntity(
         shadowquicBean = null
         trustTunnelBean = null
         snellBean = null
+        masqueBean = null
+        warpMasqueBean = null
 
         configBean = null
         chainBean = null
@@ -466,6 +502,14 @@ data class ProxyEntity(
                 type = TYPE_SNELL
                 snellBean = bean
             }
+            is MASQUEBean -> {
+                type = TYPE_MASQUE
+                masqueBean = bean
+            }
+            is WarpMasqueBean -> {
+                type = TYPE_WARP_MASQUE
+                warpMasqueBean = bean
+            }
 
             is ConfigBean -> {
                 type = TYPE_CONFIG
@@ -505,6 +549,8 @@ data class ProxyEntity(
             TYPE_SHADOWQUIC -> ShadowQUICSettingsActivity::class.java
             TYPE_TRUSTTUNNEL -> TrustTunnelSettingsActivity::class.java
             TYPE_SNELL -> SnellSettingsActivity::class.java
+            TYPE_MASQUE -> MASQUESettingsActivity::class.java
+            TYPE_WARP_MASQUE -> WarpMasqueSettingsActivity::class.java
 
             TYPE_CONFIG -> ConfigSettingsActivity::class.java
             TYPE_CHAIN -> ChainSettingsActivity::class.java
@@ -563,6 +609,9 @@ data class ProxyEntity(
 
         @Update
         fun updateProxy(proxy: ProxyEntity): Int
+
+        @Query("UPDATE proxy_entities SET speed = :speed WHERE id = :id")
+        fun updateSpeed(id: Long, speed: Long): Int
 
         @Update
         fun updateProxy(proxies: List<ProxyEntity>): Int

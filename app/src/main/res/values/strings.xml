@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Exclave</string>
+    <string name="app_name" translatable="false">Exclave MASQUE</string>
     <string name="project">Project</string>
     <string name="github">Source code</string>
     <string name="app_version">Version</string>
@@ -86,6 +86,8 @@
     <string name="require_transproxy">Enable transparent proxy inbound</string>
     <string name="transproxy_mode">Transparent proxy mode</string>
     <string name="connection_test_url">Connection test URL</string>
+    <string name="connection_test_concurrency">Connection test concurrency (1–32)</string>
+    <string name="connection_test_timeout_ms">Connection test timeout, ms (500–30000)</string>
     <string name="probe_url">Custom test URL</string>
     <!-- proxy category -->
     <string name="profile_name">Profile name</string>
@@ -150,8 +152,8 @@
     <string name="route_opt_bypass_lan">Bypass private addresses</string>
     <string name="domain_strategy">Domain strategy</string>
     <string name="traffic_sniffing">Enable sniffing</string>
-    <string name="enable_mux">Enable Mux</string>
-    <string name="mux_concurrency">Mux concurrent Connections</string>
+    <string name="enable_mux">Enable Mux.Cool</string>
+    <string name="mux_concurrency">Maximum concurrent connections</string>
     <string name="proxied_apps">Per-app VPN</string>
     <string name="proxied_apps_summary">Exclude selected apps from VPN or include selected apps in VPN</string>
     <string name="off">Off</string>
@@ -372,6 +374,7 @@
     <string name="app_statistics_disabled">App traffic statistics disabled</string>
     <string name="ssh_auth_type_none">None</string>
     <string name="ssh_public_key">Public key</string>
+    <string name="ssh_host_key">Host key</string>
     <string name="ssh_private_key">Private key</string>
     <string name="ssh_private_key_passphrase">Private key passphrase</string>
     <string name="menu_tools">Tools</string>
@@ -467,7 +470,7 @@
     <string name="rules_geosite_url">geosite.dat URL</string>
     <string name="rules_geoip_url">geoip.dat URL</string>
     <string name="http_proxy_exception_list">HTTP proxy exception list</string>
-    <string name="mux_settings">Mux settings</string>
+    <string name="mux_settings">Mux.Cool settings</string>
     <string name="update_subscription">Update subscription</string>
     <string name="group_not_a_subscription">This group is not a subscription.</string>
     <string name="enable_fragment">Enable TLS Client Hello fragmentation</string>
@@ -625,4 +628,19 @@
     <string name="chrome_parrot_omit_max_datagram_frame_size_datagram_warning">This option is disabled to match Chrome\'s behavior.</string>
     <string name="option_globally_enabled">This option has been enabled globally and the value will be omitted.</string>
     <string name="ech_query_name" translatable="false">ECHQueryName</string>
+    <string name="snell_obfs_uri">Obfuscation URI</string>
+    <string name="naiveproxy_tunnel_timeout">Tunnel timeout (s)</string>
+    <string name="naiveproxy_idle_timeout">Idle timeout (s)</string>
+    <string name="uri_template">URI Template</string>
+    <string name="action_masque" translatable="false">MASQUE</string>
+    <string name="local_tcp_keepalive_idle">Local TCP keepalive idle (seconds)</string>
+    <string name="local_tcp_keepalive_idle_summary">%1$d s. Time without traffic before System TCP/IP sends a local probe. Longer idle times reduce local probe traffic and leave less time before the 300-second NAT expiry if a probe is delayed.</string>
+    <string name="local_tcp_keepalive_interval">Local TCP keepalive interval (seconds)</string>
+    <string name="local_tcp_keepalive_interval_summary">%1$d s. Time between unanswered System TCP/IP probes. A longer interval can delay detection of a broken local connection.</string>
+    <string name="outbound_tcp_keepalive_idle">Outbound TCP keepalive idle (seconds)</string>
+    <string name="outbound_tcp_keepalive_idle_summary">%1$d s. Time without traffic before probing an outgoing TCP socket. Longer idle times may reduce radio activity or allow a network NAT mapping to expire.</string>
+    <string name="outbound_tcp_keepalive_interval">Outbound TCP keepalive interval (seconds)</string>
+    <string name="outbound_tcp_keepalive_interval_summary">%1$d s. Time between unanswered outgoing probes. This affects failure detection after a missed reply.</string>
+    <string name="tcp_keepalive_range">Enter a whole number from %1$d to %2$d seconds.</string>
+    <string name="tcp_keepalive_dialog">%1$s Restart the running service to apply changes.</string>
 </resources>

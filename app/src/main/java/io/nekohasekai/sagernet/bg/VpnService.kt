@@ -34,12 +34,14 @@ import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.StatsEntity
+import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.fmt.LOCALHOST
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.getBooleanProperty
 import io.nekohasekai.sagernet.ktx.listByLineOrComma
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
+import io.nekohasekai.sagernet.utils.PackageCache
 import io.nekohasekai.sagernet.utils.Subnet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -300,6 +302,8 @@ class VpnService : BaseVpnService(),
             dns6 = PRIVATE_VLAN6_DNS ?: ""
             enableIPv6 = DataStore.enableVPNInterfaceIPv6Address
             implementation = tunImplementation
+            localTCPKeepaliveIdle = DataStore.keepaliveSeconds(TcpKeepaliveSetting.LocalTcpKeepaliveIdle)
+            localTCPKeepaliveInterval = DataStore.keepaliveSeconds(TcpKeepaliveSetting.LocalTcpKeepaliveInterval)
             sniffing = DataStore.trafficSniffing
             overrideDestination = DataStore.destinationOverride
             // fakeDNS = DataStore.enableFakeDns
@@ -312,6 +316,18 @@ class VpnService : BaseVpnService(),
 
         if (DataStore.experimentalFlagsProperties.getBooleanProperty("discardIPv6BasedOnNetwork")) {
             config.discardIPv6BasedOnNetwork = true
+        }
+
+        DataStore.experimentalFlagsProperties.getProperty("tunBlockedUIDsOrPackageNames")?.let { uidsOrPackageNames ->
+            PackageCache.awaitLoadSync()
+            config.blockedUIDs = Libexclavecore.newBlockedUIDList()
+            for (uidOrPackageName in uidsOrPackageNames.split(",")) {
+                uidOrPackageName.toIntOrNull()?.let {
+                    config.blockedUIDs.add(it)
+                } ?: PackageCache[uidOrPackageName]?.let {
+                    config.blockedUIDs.add(it)
+                }
+            }
         }
 
         if (tunImplementation == TunImplementation.SYSTEM) {

@@ -10,6 +10,8 @@ setupApp()
 
 android {
     namespace = "io.nekohasekai.sagernet"
+    defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }
 
 ksp {
@@ -31,13 +33,18 @@ aboutLibraries {
         create("ossRelease") {
             outputFile = file("src/main/aboutlibraries/aboutlibraries.json")
         }
-        create("legacyRelease") {
-            outputFile = file("src/main/aboutlibraries/aboutlibraries_legacy.json")
-        }
     }
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit-ktx:1.2.1")
+    androidTestImplementation(libs.room.testing)
+    // Instrumentation loads shared classes from the app APK first. Room's
+    // schema serializers need the default interface methods added in 1.8.1;
+    // the app otherwise brings in core 1.7.3 through a transitive dependency.
+    "debugImplementation"("org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1")
     implementation(fileTree("libs"))
     implementation(project(":plugin:api"))
     implementation(project(":library:proto-stub"))
@@ -59,6 +66,7 @@ dependencies {
     "ossImplementation"(libs.room.ktx)
     "ossImplementation"(libs.material)
     implementation(libs.gson)
+    implementation(libs.bouncycastle)
     implementation(libs.zxing.core)
     implementation(libs.snakeyaml)
     implementation(libs.material.about.library)
@@ -73,18 +81,4 @@ dependencies {
     implementation(libs.editorkit)
     implementation(libs.editorkit.language.json)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
-
-    "legacyImplementation"(libs.core.ktx.minSdk21)
-    "legacyImplementation"(libs.activity.ktx.minSdk21)
-    "legacyImplementation"(libs.fragment.ktx.minSdk21)
-    "legacyImplementation"(libs.camera.view.minSdk21)
-    "legacyImplementation"(libs.camera.lifecycle.minSdk21)
-    "legacyImplementation"(libs.camera.camera2.minSdk21)
-    "legacyImplementation"(libs.appcompat.minSdk21)
-    "legacyImplementation"(libs.work.runtime.ktx.minSdk21)
-    "legacyImplementation"(libs.work.multiprocess.minSdk21)
-    "legacyImplementation"(libs.room.runtime.minSdk21)
-    "kspLegacy"(libs.room.compiler.minSdk21)
-    "legacyImplementation"(libs.room.ktx.minSdk21)
-    "legacyImplementation"(libs.material.minSdk21)
 }
