@@ -469,13 +469,13 @@ class BaseService {
                         addAction(Action.RELOAD)
                         addAction(Intent.ACTION_SHUTDOWN)
                         addAction(Action.CLOSE)
-                    }, "$packageName.SERVICE", null, Context.RECEIVER_EXPORTED)
+                    }, "$packageName.SERVICE_V2", null, Context.RECEIVER_EXPORTED)
                 } else {
                     registerReceiver(data.receiver, IntentFilter().apply {
                         addAction(Action.RELOAD)
                         addAction(Intent.ACTION_SHUTDOWN)
                         addAction(Action.CLOSE)
-                    }, "$packageName.SERVICE", null)
+                    }, "$packageName.SERVICE_V2", null)
                 }
                 data.closeReceiverRegistered = true
             }

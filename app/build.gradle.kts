@@ -1,3 +1,5 @@
+import com.android.build.api.instrumentation.InstrumentationScope
+
 plugins {
     id("com.android.application")
     id("kotlin-parcelize")
@@ -8,8 +10,20 @@ plugins {
 
 setupApp()
 
+androidComponents {
+    onVariants { variant ->
+        variant.instrumentation.transformClassesWith(
+            ReceiverPermissionVisitor::class.java, InstrumentationScope.ALL,
+        ) {}
+    }
+}
+
 android {
     namespace = "io.nekohasekai.sagernet"
+    // Explicit opt-in; regular release and debug builds retain their signing setup.
+    if (providers.gradleProperty("unsignedRelease").orNull == "true") {
+        buildTypes.getByName("release").signingConfig = null
+    }
     defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }

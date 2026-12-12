@@ -1,0 +1,141 @@
+name: Signature migration candidate
+on:
+  push:
+    branches: ["migration/v32"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      # A push is the development cycle, so build only what gets installed.
+      # A manual run builds every ABI, for a release, unless asked for arm64
+      # only.
+      ABI_FILTERS: arm64-v8a
+      GOMOBILE_TARGET: android/arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Checkout Core Submodule
+        run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+          cache-dependency-path: "library/core/go.sum"
+      - name: Setup Go Mobile
+        # https://github.com/golang/mobile/blob/c31d5b91ecc32c0d598b8fe8457d244ca0b4e815/cmd/gomobile/init.go#L83
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: 'gradle'
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r30
+      - name: Native Build
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          ./run lib core
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          path: app/libs/libexclavecore.aar
+          name: "LibExclaveCore"
+      - name: Gradle Cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.gradle
+          # The run id makes every run save an updated cache, so the task
+          # outputs a build produces are there for the next one. Without it the
+          # key never changes and the first cache is kept forever.
+          key: gradle-${{ hashFiles('**/*.gradle.kts') }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ hashFiles('**/*.gradle.kts') }}-
+            gradle-
+      - name: Gradle Build
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          unset LOCAL_PROPERTIES KEYSTORE_PASS ALIAS_NAME ALIAS_PASS
+          ./gradlew :app:downloadAssets
+          ./gradlew :app:assembleOssRelease -PunsignedRelease=true
+      - name: Check final ARM64 APK before uploading
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          mkdir -p migration-artifact
+          cp "${apks[0]}" migration-artifact/Exclave-0.17.82-2194-arm64-v8a-unsigned.apk
+          apk=migration-artifact/Exclave-0.17.82-2194-arm64-v8a-unsigned.apk
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > migration-artifact/AndroidManifest.xml
+          python3 bin/check-migration-apk.py "$apk" migration-artifact/AndroidManifest.xml
+          sha256sum "$apk" > migration-artifact/SHA256SUMS
+      - name: Upload unsigned candidate (static checks only)
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-v8a-unsigned-migration-candidate
+          path: migration-artifact/
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [27, 34]
+    env:
+      ABI_FILTERS: x86_64
+      GOMOBILE_TARGET: android/amd64
+    steps:
+      - uses: actions/checkout@v7
+      - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+          cache-dependency-path: library/core/go.sum
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r30
+      - name: Build test core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+          ./run lib core debug
+      - name: Build app and tests
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          ./gradlew :app:downloadAssets :app:assembleOssDebug :app:assembleOssDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew :app:connectedOssDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.nekohasekai.sagernet.ReceiverPermissionMigrationTest
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Android-receiver-test-reports-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results

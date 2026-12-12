@@ -4,10 +4,20 @@
     android:installLocation="internalOnly">
 
     <permission
-        android:name="${applicationId}.SERVICE"
+        android:name="${applicationId}.SERVICE_V2"
         android:protectionLevel="signature" />
 
-    <uses-permission android:name="${applicationId}.SERVICE" />
+    <uses-permission android:name="${applicationId}.SERVICE_V2" />
+
+    <!-- Keep the pre-33 AndroidX receiver fallback signature-protected, but
+         use a new name so a v3.2 upgrade does not redeclare the old permission.
+         ReceiverPermissionVisitor rewrites the corresponding AndroidX constant. -->
+    <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION_V2"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION_V2" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
