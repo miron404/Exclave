@@ -34,7 +34,7 @@ require (
 	github.com/lunixbochs/struc v0.0.0-20241101090106-8d528fa2c543 // indirect
 	github.com/metacubex/utls v1.9.0-alpha.1 // indirect
 	github.com/miekg/dns v1.1.74 // indirect
-	github.com/miron404/connect-ip-go v0.0.0-20261105213659-8b2b443f3230 // indirect
+	github.com/miron404/connect-ip-go v0.0.0-20261212174350-659ee05c8a15 // indirect
 	github.com/molecule-man/go-brrr v1.3.1 // indirect
 	github.com/pion/transport/v5 v5.1.7 // indirect
 	github.com/pires/go-proxyproto v0.16.0 // indirect
