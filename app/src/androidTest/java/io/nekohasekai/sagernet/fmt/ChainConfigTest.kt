@@ -99,7 +99,7 @@ class ChainConfigTest {
                 uuid = "00000000-0000-4000-8000-000000000001"
                 security = "reality"
                 realityPublicKey = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
-                realityFingerprint = "firefox"
+                utlsFingerprint = "firefox_auto"
                 sni = "tls.example"
             })
         }
