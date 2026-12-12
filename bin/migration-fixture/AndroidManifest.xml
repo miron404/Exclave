@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.exclave.migration.foreign">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37"/>
+    <uses-permission android:name="com.github.miron404.exclave.SERVICE_V2"/>
+    <uses-permission android:name="com.github.miron404.exclave.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION_V2"/>
+    <application android:label="Exclave migration test sender">
+        <receiver android:name=".Sender" android:exported="true"/>
+    </application>
+</manifest>

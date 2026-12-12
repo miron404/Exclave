@@ -139,3 +139,79 @@ jobs:
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
+  upgrade:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [27, 37]
+    env:
+      ABI_FILTERS: x86_64
+      GOMOBILE_TARGET: android/amd64
+    steps:
+      - uses: actions/checkout@v7
+      - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.5
+          cache-dependency-path: library/core/go.sum
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r30
+      - name: Build release test core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+          ./run lib core
+      - name: Build old and candidate release APKs (x86_64 emulator)
+        run: |
+          set -euo pipefail
+          unset LOCAL_PROPERTIES KEYSTORE_PASS ALIAS_NAME ALIAS_PASS
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          work="$RUNNER_TEMP/exclave-signature-migration"
+          mkdir -p "$work"
+          ./gradlew :app:downloadAssets :app:assembleOssRelease :app:assembleOssReleaseAndroidTest -PunsignedRelease=true -PmigrationReleaseTest=true
+          mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$work/new-unsigned.apk"
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest/oss/release -name '*.apk' -type f)
+          test "${#tests[@]}" -eq 1
+          cp "${tests[0]}" "$work/test-unsigned.apk"
+          git worktree add --detach "$RUNNER_TEMP/exclave-old" d2ed9f09ede0240a09180792dd2395dd6656787f
+          cp local.properties "$RUNNER_TEMP/exclave-old/"
+          mkdir -p "$RUNNER_TEMP/exclave-old/app/libs"
+          cp app/libs/libexclavecore.aar "$RUNNER_TEMP/exclave-old/app/libs/"
+          cd "$RUNNER_TEMP/exclave-old"
+          ./gradlew :app:downloadAssets :app:assembleOssRelease
+          mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$work/old-unsigned.apk"
+      - name: Generate ephemeral test keys and sign
+        run: bash bin/test-signature-upgrade.sh prepare
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash bin/test-signature-upgrade.sh install
+      - name: Upload textual verification and installation logs (never keys or signed APKs)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Signature-upgrade-reports-API-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/exclave-signature-migration/*.txt

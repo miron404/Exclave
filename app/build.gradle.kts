@@ -25,6 +25,10 @@ android {
         buildTypes.getByName("release").signingConfig = null
     }
     defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // The upgrade test must exercise the release applicationId and R8 output.
+    if (providers.gradleProperty("migrationReleaseTest").orNull == "true") {
+        testBuildType = "release"
+    }
     sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
 }
 
