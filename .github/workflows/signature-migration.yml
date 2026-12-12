@@ -150,6 +150,8 @@ jobs:
       GOMOBILE_TARGET: android/amd64
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - uses: actions/setup-go@v7
         with:
@@ -178,7 +180,7 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           work="$RUNNER_TEMP/exclave-signature-migration"
           mkdir -p "$work"
-          ./gradlew :app:downloadAssets :app:assembleOssRelease :app:assembleOssReleaseAndroidTest -PunsignedRelease=true -PmigrationReleaseTest=true
+          ./gradlew :app:downloadAssets :app:assembleOssRelease :app:assembleOssReleaseAndroidTest -PmigrationReleaseTest=true
           mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
           test "${#apks[@]}" -eq 1
           cp "${apks[0]}" "$work/new-unsigned.apk"

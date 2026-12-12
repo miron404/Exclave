@@ -14,7 +14,7 @@ if [[ "$mode" == prepare ]]; then
     old="$work/old-unsigned.apk"
     new="$work/new-unsigned.apk"
     testapk="$work/test-unsigned.apk"
-    # The source and test APKs are supplied by the workflow.
+    # The x86_64 inputs may be debug-signed; apksigner replaces every signature.
     test -f "$old"; test -f "$new"; test -f "$testapk"
     "$sign" sign --help > "$work/sign-help.txt"
     grep -q -- '--hybrid-signer-role' "$work/sign-help.txt"

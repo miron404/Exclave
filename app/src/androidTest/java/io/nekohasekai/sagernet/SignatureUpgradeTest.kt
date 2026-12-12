@@ -89,6 +89,24 @@ class SignatureUpgradeTest {
             assertEquals(PackageManager.PERMISSION_GRANTED,
                 context.packageManager.checkPermission(context.packageName + suffix, context.packageName))
         }
+        // Positive control: the foreign app must actually be able to send a
+        // broadcast to this package, not merely report that it tried.
+        val controlAction = context.packageName + ".MIGRATION_POSITIVE_CONTROL"
+        val controlLatch = CountDownLatch(1)
+        val control = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == controlAction) controlLatch.countDown()
+            }
+        }
+        ContextCompat.registerReceiver(context, control, IntentFilter(controlAction),
+            ContextCompat.RECEIVER_EXPORTED)
+        try {
+            foreignBroadcast(controlAction)
+            assertTrue("Foreign positive control was not delivered",
+                controlLatch.await(10, TimeUnit.SECONDS))
+        } finally {
+            context.unregisterReceiver(control)
+        }
         for (compat in listOf(true, false)) {
             val action = context.packageName + if (compat) ".MIGRATION_COMPAT" else ".MIGRATION_SERVICE"
             val received = CountDownLatch(1)
