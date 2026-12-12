@@ -38,12 +38,14 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StrictMode
+import android.system.Os
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import androidx.core.content.pm.ShortcutManagerCompat
 import go.Seq
 import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.bg.SubscriptionUpdater
@@ -54,6 +56,7 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ui.MainActivity
+import io.nekohasekai.sagernet.ui.ScannerActivity
 import io.nekohasekai.sagernet.utils.CrashHandler
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
 import io.nekohasekai.sagernet.utils.DeviceStorageApp
@@ -91,20 +94,65 @@ class SagerNet : Application(),
         Thread.setDefaultUncaughtExceptionHandler(CrashHandler)
         DataStore.init()
         updateNotificationChannels()
-        Seq.setContext(this)
 
+        val processName = if (Build.VERSION.SDK_INT >= 28) {
+            getProcessName()
+        } else {
+            @SuppressLint("DiscouragedPrivateApi", "PrivateApi")
+            try {
+                Class.forName("android.app.ActivityThread").getDeclaredMethod("currentProcessName").invoke(null) as String
+            } catch (_: Exception) {
+                BuildConfig.APPLICATION_ID
+            }
+        }
+        val isMainProcess = processName == BuildConfig.APPLICATION_ID
+
+        val lastStartupFailed = DataStore.lastStartupFailed
+        if (isMainProcess) {
+            DataStore.lastStartupFailed = true
+        }
+
+        // set environment variables with Os.setenv
+        // libc environ is synced to Go in https://github.com/ExclaveNetwork/LibExclaveCore/blob/274b5f0e5cfbda8bdc32e320f3aafcd7c70f83a7/env/init.go#L29-L35
+        // hopefully this will happen before the initialization of most Go packages, including crypto/tls
+        // Os.setenv must be before all Go functions, including Seq.setContext(this)
+        val env = mutableMapOf<String, String>()
         if (DataStore.goDebug.isNotEmpty()) {
-            // This is set after Go runtime initialization. Therefore, not all GODEBUG can take effect.
-            Libexclavecore.setenv("GODEBUG", DataStore.goDebug)
+            env["GODEBUG"] = DataStore.goDebug
         }
         if (DataStore.environmentVariables.isNotEmpty()) {
             for (variable in DataStore.environmentVariables.split("\n")) {
-                if (!variable.contains("=")) continue
-                Libexclavecore.setenv(
-                    variable.substringBefore("="),
-                    variable.substringAfter("=")
-                )
+                val pos = variable.indexOf('=')
+                if (pos < 0) continue
+                val key = variable.substring(0, pos)
+                val value = if (pos == variable.length - 1) "" else variable.substring(pos + 1)
+                env[key] = value
             }
+        }
+
+        if (!lastStartupFailed) {
+            env.forEach { (key, value) ->
+                Os.setenv(key, value, true)
+            }
+        } else if (isMainProcess) {
+            // If incorrect environment variables causes panic during Go initialization,
+            // users have no chance to open the app and change them back.
+            Toast.makeText(this,
+                "Skipped setting GODEBUG and env var because they caused a crash.",
+                Toast.LENGTH_LONG).show()
+        }
+
+        Seq.setContext(this)
+
+        if (!lastStartupFailed) {
+            env.forEach { (key, value) ->
+                // also set environment variables with Go os.Setenv, just in case
+                Libexclavecore.setenv(key, value)
+            }
+        }
+
+        if (isMainProcess) {
+            DataStore.lastStartupFailed = false
         }
 
         if (DataStore.getInstalledPackagesInited) {
@@ -112,19 +160,6 @@ class SagerNet : Application(),
                 PackageCache.register()
             }
         }
-
-        val processName = if (Build.VERSION.SDK_INT >= 28) {
-            getProcessName()
-        } else {
-            @SuppressLint("PrivateApi")
-            try {
-                Class.forName("android.app.ActivityThread").getDeclaredMethod("currentProcessName").invoke(null) as String
-            } catch (_: Exception) {
-                BuildConfig.APPLICATION_ID
-            }
-        }
-
-        val isMainProcess = processName == BuildConfig.APPLICATION_ID
 
         if (!isMainProcess) {
             Libexclavecore.setUidDumper(this, Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
@@ -139,7 +174,6 @@ class SagerNet : Application(),
             }
         }
 
-        Libexclavecore.setenv("exclave.conf.geoloader", "memconservative")
         externalAssets.mkdirs()
         Libexclavecore.initializeV2Ray(
             externalAssets.canonicalPath + "/",
@@ -152,6 +186,7 @@ class SagerNet : Application(),
             }
             Libexclavecore.updateSystemRoots(DataStore.providerRootCA)
         } catch (e: Exception) {
+            Logs.w(e)
             Toast.makeText(this, e.readableMessage, Toast.LENGTH_LONG).show()
         }
 
@@ -173,12 +208,12 @@ class SagerNet : Application(),
             val keyStore = KeyStore.getInstance("AndroidCAStore")
             keyStore.load(null, null)
             val stringWriter = StringWriter()
-            val pemWriter = PemWriter(stringWriter)
-            val aliases = keyStore.aliases()
-            while (aliases.hasMoreElements()) {
-                pemWriter.writeObject(PemObject("CERTIFICATE", keyStore.getCertificate(aliases.nextElement()).encoded))
+            PemWriter(stringWriter).use {
+                val aliases = keyStore.aliases()
+                while (aliases.hasMoreElements()) {
+                    it.writeObject(PemObject("CERTIFICATE", keyStore.getCertificate(aliases.nextElement()).encoded))
+                }
             }
-            pemWriter.close()
             return stringWriter.toString().toByteArray()
         } catch (e: Exception) {
             throw e
@@ -367,6 +402,44 @@ class SagerNet : Application(),
 
         fun stopService() =
             application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))
+
+        fun setDynamicShortcuts(context: Context, disableToggleShortcut: Boolean) {
+            /**
+             * Publish the shortcuts as dynamic shortcuts instead of declaring it in
+             * shortcuts.xml. The system forcibly adds FLAG_ACTIVITY_NEW_TASK, FLAG_ACTIVITY_CLEAR_TASK
+             * and FLAG_ACTIVITY_TASK_ON_HOME to the first intent of every static shortcut, which puts
+             * the home task right below the launched task, so the foreground app is sent to the
+             * background when this transparent activity finishes. Dynamic shortcuts keep their own flags.
+             * Publish the shortcuts as dynamic shortcuts to avoid hardcoding targetPackage too.
+             */
+            try {
+                val shortcuts = if (disableToggleShortcut) {
+                    listOf(ScannerActivity.buildShortcut(context))
+                } else {
+                    listOf(
+                        QuickToggleShortcut.buildShortcut(context),
+                        ScannerActivity.buildShortcut(context)
+                    )
+                }
+                val oldShortcuts = ShortcutManagerCompat.getDynamicShortcuts(context)
+                var identical = shortcuts.size == oldShortcuts.size
+                if (identical) {
+                    for ((i, shortcut) in shortcuts.withIndex()) {
+                        if (shortcut.id == oldShortcuts[i].id) {
+                            continue
+                        } else {
+                            identical = false
+                            break
+                        }
+                    }
+                }
+                if (!identical) {
+                    ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
+                }
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
+        }
 
     }
 
