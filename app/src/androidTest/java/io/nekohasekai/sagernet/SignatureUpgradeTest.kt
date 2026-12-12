@@ -38,7 +38,9 @@ class SignatureUpgradeTest {
 
     @Test
     fun seed() {
+        android.util.Log.i("MigrationTest", "seed: begin")
         val group = DataStore.currentGroupId()
+        android.util.Log.i("MigrationTest", "seed: group ready")
         val profile = ProxyEntity(groupId = group).apply {
             putBean(MASQUEBean().apply {
                 initializeDefaultValues()
@@ -52,13 +54,17 @@ class SignatureUpgradeTest {
                 uriTemplate = "https://127.0.0.1/.well-known/masque/udp/{target_host}/{target_port}/"
             })
         }
+        android.util.Log.i("MigrationTest", "seed: inserting MASQUE fixture")
         profile.id = SagerDatabase.proxyDao.addProxy(profile)
+        android.util.Log.i("MigrationTest", "seed: fixture inserted")
         assertTrue(profile.id > 0L)
         DataStore.selectedProxy = profile.id
         DataStore.serviceMode = Key.MODE_VPN
         DataStore.bypassLan = false
+        android.util.Log.i("MigrationTest", "seed: preferences saved")
         assertTrue(context.getSharedPreferences("migration-test", Context.MODE_PRIVATE)
             .edit().putLong("profile", profile.id).commit())
+        android.util.Log.i("MigrationTest", "seed: complete")
     }
 
     @Test

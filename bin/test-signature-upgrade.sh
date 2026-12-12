@@ -87,12 +87,36 @@ elif [[ "$mode" == install ]]; then
     sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
     test "$sdk" == 37 || test "$sdk" == 27
     echo "Testing PackageManager update on API $sdk"
-    run_test() {
-        adb shell am instrument -w -r -e class "$cls#$1" "$runner" | tee "$work/$sdk-$1.txt"
-        grep -F 'OK (1 test)' "$work/$sdk-$1.txt"
+    collect_diagnostics() {
+        local label="$1"
+        timeout 20s adb logcat -d -v threadtime -t 3000 > "$work/$sdk-$label-logcat.txt" 2>&1 || true
+        timeout 15s adb shell dumpsys activity instrumentation > "$work/$sdk-$label-instrumentation.txt" 2>&1 || true
+        timeout 15s adb shell dumpsys activity processes > "$work/$sdk-$label-processes.txt" 2>&1 || true
+        timeout 15s adb shell dumpsys package "$pkg" > "$work/$sdk-$label-package.txt" 2>&1 || true
+        echo "Recent Android log:"
+        tail -100 "$work/$sdk-$label-logcat.txt" || true
     }
-    adb install -g "$work/old-rsa.apk"
-    adb install -t -g "$work/test-rsa.apk"
+    run_test() {
+        local label="$1"
+        echo "::group::Instrumentation $label on API $sdk"
+        timeout 15s adb logcat -c || true
+        # A stuck app/runner must not keep the CI job alive for hours.
+        if timeout --kill-after=15s 240s adb shell am instrument -w -r \
+            -e class "$cls#$label" "$runner" 2>&1 | tee "$work/$sdk-$label.txt"; then
+            if grep -F 'OK (1 test)' "$work/$sdk-$label.txt"; then
+                echo "::endgroup::"
+                return 0
+            fi
+        fi
+        echo "Instrumentation $label failed or timed out" >&2
+        collect_diagnostics "$label"
+        echo "::endgroup::"
+        return 1
+    }
+    echo "Install original RSA app (not yet a migration)"
+    timeout 120s adb install -g "$work/old-rsa.apk"
+    echo "Install RSA instrumentation APK"
+    timeout 120s adb install -t -g "$work/test-rsa.apk"
     run_test seed
     adb uninstall "$pkg.test"
     if [[ "$sdk" == 37 ]]; then
@@ -106,7 +130,8 @@ elif [[ "$mode" == install ]]; then
         grep -F INSTALL_FAILED_DUPLICATE_PERMISSION "$work/negative-control.txt"
     fi
     # No uninstall or clear of the actual app is permitted between these steps.
-    adb install -r -g "$work/new-hybrid.apk"
+    echo "Install hybrid candidate over existing RSA app"
+    timeout 120s adb install -r -g "$work/new-hybrid.apk"
     adb shell dumpsys package "$pkg" > "$work/$sdk-package-after.txt"
     grep -E 'versionCode=2193([[:space:]]|$)' "$work/$sdk-package-after.txt"
     adb install -t -g "$work/test-hybrid.apk"

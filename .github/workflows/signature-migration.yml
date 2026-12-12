@@ -147,6 +147,7 @@ jobs:
             app/build/outputs/androidTest-results
   upgrade:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -211,6 +212,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.api == 27
+        timeout-minutes: 25
         with:
           api-level: 27
           arch: x86_64
@@ -219,6 +221,7 @@ jobs:
           script: bash bin/test-signature-upgrade.sh install
       - name: Boot real API 37 image without requiring obsolete platform package
         if: matrix.api == 37
+        timeout-minutes: 30
         run: bash bin/run-migration-emulator.sh 37
       - name: Upload textual verification and installation logs (never keys or signed APKs)
         if: always()
