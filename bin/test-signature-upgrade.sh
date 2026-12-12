@@ -107,7 +107,8 @@ elif [[ "$mode" == install ]]; then
     fi
     # No uninstall or clear of the actual app is permitted between these steps.
     adb install -r -g "$work/new-hybrid.apk"
-    adb shell dumpsys package "$pkg" | grep -m1 'versionCode=2193'
+    adb shell dumpsys package "$pkg" > "$work/$sdk-package-after.txt"
+    grep -E 'versionCode=2193([[:space:]]|$)' "$work/$sdk-package-after.txt"
     adb install -t -g "$work/test-hybrid.apk"
     adb install -g "$work/foreign.apk"
     run_test verifyState

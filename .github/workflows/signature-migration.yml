@@ -210,12 +210,16 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        if: matrix.api == 27
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 27
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
           script: bash bin/test-signature-upgrade.sh install
+      - name: Boot real API 37 image without requiring obsolete platform package
+        if: matrix.api == 37
+        run: bash bin/run-migration-emulator.sh 37
       - name: Upload textual verification and installation logs (never keys or signed APKs)
         if: always()
         uses: actions/upload-artifact@v7
