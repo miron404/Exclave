@@ -93,8 +93,10 @@ elif [[ "$mode" == install ]]; then
         timeout 15s adb shell dumpsys activity instrumentation > "$work/$sdk-$label-instrumentation.txt" 2>&1 || true
         timeout 15s adb shell dumpsys activity processes > "$work/$sdk-$label-processes.txt" 2>&1 || true
         timeout 15s adb shell dumpsys package "$pkg" > "$work/$sdk-$label-package.txt" 2>&1 || true
+        echo "App and test process log:"
+        grep -E 'AndroidRuntime|MigrationTest|MonitoringInstr|AndroidJUnitRunner|com.github.miron404.exclave|FATAL EXCEPTION' "$work/$sdk-$label-logcat.txt" | tail -160 || true
         echo "Recent Android log:"
-        tail -100 "$work/$sdk-$label-logcat.txt" || true
+        tail -60 "$work/$sdk-$label-logcat.txt" || true
     }
     run_test() {
         local label="$1"

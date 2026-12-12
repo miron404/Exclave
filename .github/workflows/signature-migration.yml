@@ -147,9 +147,10 @@ jobs:
             app/build/outputs/androidTest-results
   upgrade:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         api: [27, 37]
     env:
@@ -187,7 +188,23 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
           work="$RUNNER_TEMP/exclave-signature-migration"
           mkdir -p "$work"
-          ./gradlew :app:downloadAssets :app:assembleOssRelease :app:assembleOssReleaseAndroidTest -PmigrationReleaseTest=true
+          gradle_retry() {
+            local attempt rc logfile
+            logfile="$work/gradle-download.txt"
+            for attempt in 1 2 3 4; do
+              if ./gradlew "$@" 2>&1 | tee "$logfile"; then
+                return 0
+              else
+                rc=$?
+              fi
+              if ! grep -Eq 'status code 429|Too Many Requests|HTTP 429' "$logfile" || [[ "$attempt" == 4 ]]; then
+                return "$rc"
+              fi
+              echo "Maven rate limit; retry $attempt after backoff"
+              sleep "$((attempt * 45))"
+            done
+          }
+          gradle_retry :app:downloadAssets :app:assembleOssRelease :app:assembleOssReleaseAndroidTest -PmigrationReleaseTest=true
           mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
           test "${#apks[@]}" -eq 1
           cp "${apks[0]}" "$work/new-unsigned.apk"
@@ -199,10 +216,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/exclave-old/app/libs"
           cp app/libs/libexclavecore.aar "$RUNNER_TEMP/exclave-old/app/libs/"
           cd "$RUNNER_TEMP/exclave-old"
-          ./gradlew :app:downloadAssets :app:assembleOssRelease
+          gradle_retry :app:downloadAssets :app:assembleOssRelease
           mapfile -t apks < <(find app/build/outputs/apk/oss/release -name '*.apk' -type f)
           test "${#apks[@]}" -eq 1
           cp "${apks[0]}" "$work/old-unsigned.apk"
+      - name: Restore test-only tracing dependency removed by release shrinking
+        run: bash bin/repair-migration-test-apk.sh
       - name: Generate ephemeral test keys and sign
         run: bash bin/test-signature-upgrade.sh prepare
       - name: Enable KVM
