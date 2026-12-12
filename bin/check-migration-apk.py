@@ -23,6 +23,9 @@ for suffix in (".SERVICE", ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"):
     assert pkg + suffix not in requested, f"old permission requested: {suffix}"
     assert declared.get(pkg + suffix + "_V2") in ("signature", "0x00000002", "0x2", "2")
     assert pkg + suffix + "_V2" in requested
+print("Manifest verified: package=" + pkg + ", versionCode=" + root.get(android + "versionCode")
+      + ", minSdk=" + sdk.get(android + "minSdkVersion"), flush=True)
+print("Declared permissions:", declared, flush=True)
 with zipfile.ZipFile(apk) as z:
     names = z.namelist()
     abis = {n.split("/")[1] for n in names if n.startswith("lib/") and n.endswith(".so")}
@@ -32,8 +35,8 @@ with zipfile.ZipFile(apk) as z:
     assert dex, "no DEX"
     for suffix in (b".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", pkg.encode() + b".SERVICE"):
         assert not any(re.search(re.escape(suffix) + rb"(?!_V2)", d) for d in dex), f"old literal: {suffix!r}"
-    assert any(b".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION_V2" in d for d in dex)
-    assert any(b".SERVICE_V2" in d for d in dex)
+    assert any(b".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION_V2" in d for d in dex), "migrated AndroidX fallback literal missing after R8"
+    assert any(b".SERVICE_V2" in d for d in dex), "migrated service permission literal missing after R8"
 # Detect an APK signing block immediately preceding the central directory.
 with open(apk, "rb") as f, zipfile.ZipFile(apk) as z:
     f.seek(z.start_dir - 16)

@@ -57,9 +57,24 @@ if [[ "$mode" == prepare ]]; then
     hybrid_sign "$testapk" "$work/test-hybrid.apk"
 
     # A separate APK sends the broadcasts as an ordinary, differently signed UID.
-    sdk="$ANDROID_HOME/platforms/android-37/android.jar"
+    # The app compiles against API 37 with minorApiLevel 2; the SDK
+    # installation may therefore have android-37.2 rather than android-37.
+    # Require a real platform jar with the framework classes we compile against.
+    sdk=""
+    while IFS= read -r candidate; do
+        if jar tf "$candidate" | grep -Fx 'android/content/Intent.class' > /dev/null; then
+            sdk="$candidate"
+            break
+        fi
+    done < <(find "$ANDROID_HOME/platforms" -maxdepth 2 -type f -path '*/android-37*/android.jar' | sort -Vr)
+    if [[ -z "$sdk" ]]; then
+        echo "No usable API 37 platform android.jar found" >&2
+        find "$ANDROID_HOME/platforms" -maxdepth 2 -name android.jar -print >&2
+        exit 1
+    fi
+    echo "Foreign sender compile SDK: $sdk"
     mkdir -p "$work/classes" "$work/dex"
-    javac --release 8 -cp "$sdk" -d "$work/classes" bin/migration-fixture/Sender.java
+    javac -source 8 -target 8 -cp "$sdk" -d "$work/classes" bin/migration-fixture/Sender.java
     "$tools/d8" --min-api 24 --lib "$sdk" --output "$work/dex" \
         "$work/classes/org/exclave/migration/foreign/Sender.class"
     "$tools/aapt2" link -I "$sdk" --manifest bin/migration-fixture/AndroidManifest.xml \

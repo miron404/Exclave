@@ -79,6 +79,12 @@ jobs:
           "${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > migration-artifact/AndroidManifest.xml
           python3 bin/check-migration-apk.py "$apk" migration-artifact/AndroidManifest.xml
           sha256sum "$apk" > migration-artifact/SHA256SUMS
+      - name: Preserve manifest diagnostics even if APK validation fails
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ARM64-manifest-audit
+          path: migration-artifact/AndroidManifest.xml
       - name: Upload unsigned candidate (static checks only)
         uses: actions/upload-artifact@v7
         with:

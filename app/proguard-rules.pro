@@ -18,3 +18,9 @@
 -dontwarn java.beans.Transient
 -dontwarn java.beans.VetoableChangeListener
 -dontwarn java.beans.VetoableChangeSupport
+
+# The migrated AndroidX permission fallback must remain available on API 24-32.
+# Keep ContextCompat's implementation so release R8 cannot remove the
+# transformed fallback as currently unused or rewrite away the audit literal.
+# All of its existing checks and receiver flags remain intact.
+-keep class androidx.core.content.ContextCompat { *; }
