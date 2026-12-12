@@ -29,7 +29,7 @@ jobs:
       - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.3
+          go-version: 1.27.5
           cache-dependency-path: library/core/deps/exclave-core/go.sum
       - name: Test the pinned core
         working-directory: library/core/deps/exclave-core
@@ -64,7 +64,7 @@ jobs:
       - run: git submodule update --init library/core/deps/exclave-core library/core/deps/libexclavecore
       - uses: actions/setup-go@v7
         with:
-          go-version: 1.27.3
+          go-version: 1.27.5
           cache-dependency-path: library/core/go.sum
       - uses: actions/setup-java@v6
         with:
@@ -79,8 +79,8 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261011034528-197770444867
-          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261011034528-197770444867
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
           ./run lib core debug
       - name: Build app and tests
         run: |

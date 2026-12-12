@@ -939,10 +939,11 @@ public class V2RayConfig {
         public String password;
         public String privateKey;
         public String privateKeyPassphrase;
-        public String publicKey;
+        public String hostKey;
+        public List<String> hostKeyAlgorithms;
+        public Boolean skipHostKeyVerification;
         public Integer userLevel;
         public String clientVersion;
-        public List<String> hostKeyAlgorithms;
         public Integer keepaliveInterval;
 
     }
@@ -1393,6 +1394,7 @@ public class V2RayConfig {
         public String path;
         public Map<String, String> headers;
         public String mode;
+        public Boolean chromeParrot;
         public String scMaxConcurrentPosts;
         public String scMaxEachPostBytes;
         public String scMinPostsIntervalMs;
