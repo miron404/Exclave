@@ -828,7 +828,9 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     }
 
-    private fun ProxyEntity.useBrowserForwarder(): Boolean {
+    private fun ProxyEntity.useBrowserForwarder(path: Set<Long> = emptySet()): Boolean {
+        // Leave malformed chains for the config builder to report per profile.
+        if (id in path || path.size >= 64) return false
         return when (val bean = requireBean()) {
             is StandardV2RayBean -> {
                 when (bean.type) {
@@ -839,12 +841,12 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
             is ChainBean -> {
                 SagerDatabase.proxyDao.getEntities(bean.proxies).any {
-                    it.useBrowserForwarder()
+                    it.useBrowserForwarder(path + id)
                 }
             }
             is BalancerBean -> {
                 SagerDatabase.proxyDao.getEntities(bean.proxies).any {
-                    it.useBrowserForwarder()
+                    it.useBrowserForwarder(path + id)
                 }
             }
             else -> false

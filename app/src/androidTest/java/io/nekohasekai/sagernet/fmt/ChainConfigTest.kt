@@ -9,6 +9,7 @@ import io.nekohasekai.sagernet.fmt.v2ray.VLESSBean
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.fmt.internal.BalancerBean
+import io.nekohasekai.sagernet.fmt.internal.ChainBean
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
 import org.junit.After
 import org.junit.Assert.*
@@ -24,6 +25,22 @@ class ChainConfigTest {
         groups.forEach {
             SagerDatabase.proxyDao.deleteAll(it)
             SagerDatabase.groupDao.deleteById(it)
+        }
+    }
+
+    @Test
+    fun rejectsCyclicProxyChain() {
+        val chain = ProxyEntity(groupId = group().id).apply {
+            putBean(ChainBean().apply { initializeDefaultValues() })
+        }
+        chain.id = SagerDatabase.proxyDao.addProxy(chain)
+        chain.chainBean!!.proxies = arrayListOf(chain.id)
+        SagerDatabase.proxyDao.updateProxy(chain)
+        try {
+            buildV2RayConfig(chain, forTest = true)
+            fail("Accepted cyclic chain")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message.orEmpty().contains("Cycle in proxy chain"))
         }
     }
 

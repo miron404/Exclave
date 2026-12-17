@@ -196,18 +196,24 @@ fun buildV2RayConfig(
     val outboundTagsAll = HashMap<String, ProxyEntity>()
     val globalOutbounds = ArrayList<String>()
 
-    fun ProxyEntity.resolveChainRecursively(): MutableList<ProxyEntity> {
+    fun ProxyEntity.resolveChainRecursively(path: Set<Long> = emptySet()): MutableList<ProxyEntity> {
         when (type) {
             ProxyEntity.TYPE_BALANCER -> error("balancer in proxy chain is not supported")
             ProxyEntity.TYPE_CHAIN -> {
+                check(id !in path) { "Cycle in proxy chain at profile $id" }
+                check(path.size < 64) { "Proxy chain nesting exceeds 64 levels" }
+                val nextPath = path + id
                 val beans = SagerDatabase.proxyDao.getEntities(chainBean!!.proxies)
                 val beansMap = beans.associateBy { it.id }
                 val beanList = ArrayList<ProxyEntity>()
                 for ([index, proxyId] in chainBean!!.proxies.withIndex()) {
                     val item = beansMap[proxyId] ?: continue
-                    if (!item.requireBean().canMapping() && index != 0) error("${item.displayName()} can be the front proxy only")
+                    val hops = item.resolveChainRecursively(nextPath)
+                    if (index != 0 && (hops.isEmpty() || hops.any { !it.requireBean().canMapping() })) {
+                        error("${item.displayName()} can be the front proxy only")
+                    }
                     if (item.type == ProxyEntity.TYPE_CONFIG && item.configBean!!.type == "v2ray") error("custom config in proxy chain is not supported")
-                    beanList.addAll(item.resolveChainRecursively())
+                    beanList.addAll(hops)
                 }
                 return beanList
             }
@@ -2345,13 +2351,11 @@ fun buildV2RayConfig(
                                 error("custom config can not be the landing proxy")
                             }
                         }
-                        if (!it.requireBean().canMapping()) {
+                        val hops = it.resolveChainRecursively().asReversed()
+                        if (hops.isEmpty() || hops.any { hop -> !hop.requireBean().canMapping() }) {
                             error("${it.displayName()} can be the front proxy only and can not be the landing proxy")
                         }
-                        when (it.type) {
-                            ProxyEntity.TYPE_CHAIN -> it.resolveChainRecursively().asReversed()
-                            else -> listOf(it)
-                        }
+                        hops
                     }.orEmpty()
                     // A balancer as the front proxy is not a hop: each chain's
                     // entry is dialed through it instead.
