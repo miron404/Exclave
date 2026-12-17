@@ -386,12 +386,6 @@
     <string name="backup_import_summary">இறக்குமதி செய்வது ஏற்கனவே உள்ள தரவை மேலெழுதும்.</string>
     <string name="backup_importing">இறக்குமதி செய்கிறது…</string>
     <string name="use_local_dns_as_direct_dns">கணினி DNS ஐ நேரடி DNS ஆகப் பயன்படுத்தவும்</string>
-    <string name="tasker_settings">டாச்கர் அமைப்புகள்</string>
-    <string name="tasker_action">செயல்</string>
-    <string name="tasker_action_start_service">சேவையைத் தொடங்கவும்</string>
-    <string name="tasker_action_stop_service">சேவையை நிறுத்து</string>
-    <string name="tasker_start_current_profile">தற்போதைய சுயவிவரம்</string>
-    <string name="tasker_blurb_start_profile">சுயவிவரத்தைத் தொடங்கவும் %s</string>
     <string name="root_ca_provider">ரூட் CA வழங்குநர்</string>
     <string name="root_ca_mozilla">மொசில்லா</string>
     <string name="root_ca_system">மண்டலம்</string>

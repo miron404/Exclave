@@ -358,12 +358,6 @@
 \n
 \nاین گزینه 6 بایت اول IV را به کاراکترهای قابل چاپ مجددا تبدیل می‌کند، این امکان در صورت فعال بودن باعث می‌شود هر کسی که در مسیر شبکه است بتواند پروتکل را شناسایی کند.</string>
     <string name="invalid_backup_file">فایل پشتیبان نامعتبر است</string>
-    <string name="tasker_action_stop_service">توقف سرویس</string>
-    <string name="tasker_settings">تنظیمات وظیفه‌دهنده</string>
-    <string name="tasker_action">اقدام</string>
-    <string name="tasker_action_start_service">شروع سرویس</string>
-    <string name="tasker_start_current_profile">نمایه فعلی</string>
-    <string name="tasker_blurb_start_profile">شروع نمایه %s</string>
     <string name="root_ca_provider">ارائه دهنده گواهینامه‌های CA ریشه</string>
     <string name="root_ca_system">سیستم</string>
     <string name="packet_encoding">کدکننده پکت‌ها</string>

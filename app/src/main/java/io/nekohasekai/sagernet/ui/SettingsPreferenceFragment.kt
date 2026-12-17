@@ -47,8 +47,6 @@ import io.nekohasekai.sagernet.database.DataStore.configureExperimentalFlags
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
 import io.nekohasekai.sagernet.database.preference.TcpKeepaliveSetting
 import io.nekohasekai.sagernet.ktx.*
-import io.nekohasekai.sagernet.tasker.TaskerActivity
-import io.nekohasekai.sagernet.tasker.TaskerReceiver
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.utils.PackageCache
 import io.nekohasekai.sagernet.utils.Theme
@@ -708,27 +706,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
                     SagerNet.setDynamicShortcuts(requireContext(),
                         disableToggleShortcut = newValue
                     )
-                }
-                true
-            }
-        }
-
-        findPreference<SwitchPreference>(Key.DISABLE_TASKER_INTEGRATION)!!.apply {
-            if (isChecked) {
-                runOnDefaultDispatcher {
-                    if (TaskerReceiver.enabled) {
-                        TaskerReceiver.enabled = false
-                    }
-                    if (TaskerActivity.enabled) {
-                        TaskerActivity.enabled = false
-                    }
-                }
-            }
-            setOnPreferenceChangeListener { _, newValue ->
-                newValue as Boolean
-                runOnDefaultDispatcher {
-                    TaskerReceiver.enabled = !newValue
-                    TaskerActivity.enabled = !newValue
                 }
                 true
             }

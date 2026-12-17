@@ -390,18 +390,12 @@
     <string name="use_local_dns_as_direct_dns">Использовать локальный DNS как прямой DNS</string>
     <string name="backup_groups_and_configurations">Группы и профили</string>
     <string name="backup_summary">Если правила маршрутизации резервируются без конфигураций, то пользовательские исходящие соединения будут потеряны. Обратная или прямая совместимость не гарантируется.</string>
-    <string name="tasker_action_stop_service">Остановить сервис</string>
     <string name="experimental_reduced_iv_head_entropy">Это предложение GFWReport для противодействия блокировке рандомизированных потоковых протоколов GFW.\nДанная опция преобразует первые 6 байт вектора инициализации (IV) в печатные символы, что не позволяет идентифицировать протокол при мониторинге сети с привилегированным доступом.</string>
-    <string name="tasker_action_start_service">Запустить сервис</string>
-    <string name="tasker_start_current_profile">Текущий профиль</string>
-    <string name="tasker_blurb_start_profile">Запустить профиль %s</string>
     <string name="root_ca_provider">Корневой центр сертификации</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="mtu">MTU</string>
     <string name="root_ca_system">Система</string>
     <string name="packet_encoding">Кодирование пакетов</string>
-    <string name="tasker_settings">Настройки заданий</string>
-    <string name="tasker_action">Действие</string>
     <string name="flow">Алгоритм управления потоком</string>
     <string name="udp_over_tcp">UDP поверх TCP</string>
     <string name="tuic_disable_sni">Выключить SNI</string>
@@ -600,7 +594,6 @@
     <string name="naiveproxy_idle_timeout">Тайм-аут бездействия (с)</string>
     <string name="uri_template">Шаблон URI</string>
     <string name="disable_toggle_shortcut">Отключить ярлык переключения</string>
-    <string name="disable_tasker_integration">Отключить интеграцию Tasker</string>
     <string name="kill_and_restart">Принудительно закройте и перезапустите приложение, чтобы изменения вступили в силу</string>
     <string name="ssh_skip_host_key_verification">Пропустить проверку ключа хоста</string>
 </resources>

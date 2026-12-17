@@ -137,7 +137,6 @@ object Key {
     const val USE_IEC_UNIT = "useIECUnit"
     const val QUERY_ALL_PACKAGES_ALTERNATIVE_METHOD = "queryAllPackagesAlternativeMethod"
     const val DISABLE_TOGGLE_SHORTCUT = "disableToggleShortcut"
-    const val DISABLE_TASKER_INTEGRATION = "disableTaskerIntegration"
 
     const val ENABLE_FRAGMENT = "enableFragment"
     const val ENABLE_FRAGMENT_FOR_DIRECT = "enableFragmentForDirect"
@@ -366,10 +365,6 @@ object Key {
     const val EDITING_ASSET_NAME = "editingAssetName"
     const val ASSET_NAME = "assetName"
     const val ASSET_URL = "assetUrl"
-
-    const val TASKER_ACTION = "taskerAction"
-    const val TASKER_PROFILE = "taskerProfile"
-    const val TASKER_PROFILE_ID = "taskerProfileId"
 
     const val RULES_FIRST_CREATE = "rulesFirstCreate"
     const val DO_NOT_SHOW_RULE_EXPORT_WARNING = "doNotShowRuleExportWarning"

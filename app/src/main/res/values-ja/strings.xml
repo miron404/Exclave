@@ -375,12 +375,6 @@
     <string name="backup_import_summary">インポートすると今のデータが上書きされる。</string>
     <string name="backup_importing">インポート中…</string>
     <string name="use_local_dns_as_direct_dns">システムDNSを直接DNSとして使う</string>
-    <string name="tasker_settings">Taskerの設定</string>
-    <string name="tasker_action">行動</string>
-    <string name="tasker_action_start_service">サービスを開始</string>
-    <string name="tasker_action_stop_service">サービスを停止</string>
-    <string name="tasker_start_current_profile">現在のプロファイル</string>
-    <string name="tasker_blurb_start_profile">プロファイルを開始 %s</string>
     <string name="root_ca_provider">ルートCAプロバイダ</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="root_ca_system">システム</string>

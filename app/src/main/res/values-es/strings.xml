@@ -343,8 +343,6 @@
     <string name="stun_test_summary">Detecta el comportamiento de mapeo y filtrado NAT del cliente definido en RFC 5780 usando STUN.</string>
     <string name="nat_mapping_behaviour">Comportamiento de mapeo NAT</string>
     <string name="naive_insecure_concurrency">Concurrencia insegura</string>
-    <string name="tasker_action">Acción</string>
-    <string name="tasker_settings">Ajustes de Tasker</string>
     <string name="packet_encoding">Codificación de paquetes</string>
     <string name="experimental_reduced_iv_head_entropy">Esta es la propuesta de GFWReport para una contramedida para el comportamiento de bloqueo de protocolo de transmisión aleatorio observado en GFW. \n\nEsta opción reasigna los primeros 6 bytes de IV a caracteres imprimibles, es posible que cualquier persona en la ruta de red privilegiada identifique el protocolo cuando está activado.</string>
     <string name="probe_url">URL de prueba personalizada</string>
@@ -385,10 +383,6 @@
     <string name="backup_import">Importar</string>
     <string name="backup_import_summary">La importación sobrescribirá los datos existentes.</string>
     <string name="backup_importing">Importando…</string>
-    <string name="tasker_action_start_service">Iniciar servicio</string>
-    <string name="tasker_action_stop_service">Detener servicio</string>
-    <string name="tasker_start_current_profile">Perfil actual</string>
-    <string name="tasker_blurb_start_profile">Iniciar perfil %s</string>
     <string name="root_ca_provider">Proveedor de CA raíz</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="root_ca_system">Sistema</string>

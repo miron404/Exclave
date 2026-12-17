@@ -347,12 +347,6 @@
     <string name="tuic_disable_sni">Nonaktifkan SNI</string>
     <string name="congestion_control">Kontrol kemacetan</string>
     <string name="route_for">Aturan untuk %s</string>
-    <string name="tasker_settings">Pengaturan Tasker</string>
-    <string name="tasker_action">Tindakan</string>
-    <string name="tasker_action_start_service">Mulai layanan</string>
-    <string name="tasker_action_stop_service">Hentikan layanan</string>
-    <string name="tasker_start_current_profile">Profil saat ini</string>
-    <string name="tasker_blurb_start_profile">Mulai profil %s</string>
     <string name="root_ca_provider">Penyedia CA root</string>
     <string name="mtu">MTU</string>
     <string name="experimental_no_termination_signal">Jangan kirim sinyal penghentian simpleks tunggal koneksi TCP saat ditransfer melalui VMess. Ini akan merusak beberapa aplikasi.</string>

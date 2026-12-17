@@ -404,12 +404,6 @@
     <string name="backup_import_summary">Import přepíše existující data.</string>
     <string name="backup_importing">Importování…</string>
     <string name="use_local_dns_as_direct_dns">Použít systémové DNS jako DNS pro přímé připojení</string>
-    <string name="tasker_settings">Nastavení Taskeru</string>
-    <string name="tasker_action">Akce</string>
-    <string name="tasker_action_start_service">Spustit službu</string>
-    <string name="tasker_action_stop_service">Zastavit službu</string>
-    <string name="tasker_start_current_profile">Aktuální profil</string>
-    <string name="tasker_blurb_start_profile">Spustit profil %s</string>
     <string name="root_ca_provider">Zdroj kořenových certifikátů CA</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="root_ca_system">Systém</string>
@@ -602,6 +596,5 @@
     <string name="naiveproxy_idle_timeout">Časový limit nečinnosti (s)</string>
     <string name="uri_template">Šablona URI</string>
     <string name="disable_toggle_shortcut">Zakázat zástupce pro přepnutí</string>
-    <string name="disable_tasker_integration">Zakázat integraci Tasker</string>
     <string name="kill_and_restart">Aby se změny projevily, vynuceně ukončete a znovu spusťte aplikaci</string>
 </resources>

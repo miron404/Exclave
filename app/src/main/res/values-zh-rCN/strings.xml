@@ -129,7 +129,6 @@
         <item quantity="other">已添加 %d 项</item>
     </plurals>
     <string name="undo">还原</string>
-    <!-- tasker -->
     <!-- status -->
     <string name="connecting">正在连接……</string>
     <string name="vpn_connected">已连接，点击此处测试连接</string>
@@ -386,17 +385,11 @@
     <string name="invalid_backup_file">无效的备份文件</string>
     <string name="backup_import_summary">导入将覆盖现有的数据。</string>
     <string name="backup_importing">正在导入……</string>
-    <string name="tasker_settings">Tasker 设置</string>
-    <string name="tasker_action_start_service">启动服务</string>
-    <string name="tasker_action_stop_service">停止服务</string>
-    <string name="tasker_start_current_profile">当前配置</string>
-    <string name="tasker_blurb_start_profile">启动配置 %s</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="mtu">MTU</string>
     <string name="root_ca_provider">根证书提供者</string>
     <string name="root_ca_system">系统</string>
     <string name="packet_encoding">Packet encoding</string>
-    <string name="tasker_action">动作</string>
     <string name="experimental_reduced_iv_head_entropy">这是 GFWReport 针对 GFW 对随机流协议的阻塞行为而提出的对策。
 \n
 \n这个选项将 IV 的前 6 个字节重新映射为可打印的字符，启用本选项后，私密网络路径上的任何人都有可能识别该协议。</string>
@@ -592,7 +585,6 @@
     <string name="naiveproxy_idle_timeout">空闲超时（秒）</string>
     <string name="uri_template">URI 模板</string>
     <string name="disable_toggle_shortcut">禁用切换快捷方式</string>
-    <string name="disable_tasker_integration">禁用 Tasker 集成</string>
     <string name="kill_and_restart">强制停止并重启应用以生效</string>
     <string name="ssh_skip_host_key_verification">跳过主机密钥验证</string>
 </resources>

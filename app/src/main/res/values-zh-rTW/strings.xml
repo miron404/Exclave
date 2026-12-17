@@ -127,7 +127,6 @@
         <item quantity="other">已新增 %d 項</item>
     </plurals>
     <string name="undo">復原</string>
-    <!-- tasker -->
     <!-- status -->
     <string name="connecting">連線中……</string>
     <string name="vpn_connected">已連線，輕觸以檢查連線能力</string>
@@ -366,8 +365,6 @@
     <string name="backup">備份</string>
     <string name="backup_rules">路由規則</string>
     <string name="invalid_backup_file">無效的備份文件</string>
-    <string name="tasker_action_start_service">開始服務</string>
-    <string name="tasker_action_stop_service">停止服務</string>
     <string name="route_ssid">Wi-Fi SSID</string>
     <string name="missing_permission">缺少權限</string>
     <string name="location_disabled">位置已禁用</string>
@@ -385,14 +382,10 @@
     <string name="backup_summary">如果路由規則不與配置一起備份，則自定義出站將丟失。</string>
     <string name="backup_not_file">不是一個備份文件，預計 .json，但 %s</string>
     <string name="nat_filtering_behaviour">NAT 過濾行為</string>
-    <string name="tasker_blurb_start_profile">啓動配置文件 %s</string>
     <string name="experimental_reduced_iv_head_entropy">這是 GFWReport 針對在 GFW 上觀察到的隨機流（如封鎖協議的行為）提出的提案。
 \n
 \n此選項將 IV 的前 6 個字節重新映射為可打印字符，啟用後特權網路路徑上的任何人都可以識別協議。</string>
     <string name="mtu">最大傳輸單元</string>
-    <string name="tasker_settings">Tasker 設置</string>
-    <string name="tasker_action">行動</string>
-    <string name="tasker_start_current_profile">當前配置文件</string>
     <string name="root_ca_provider">根證書機構</string>
     <string name="root_ca_mozilla">Mozilla</string>
     <string name="root_ca_system">系統</string>

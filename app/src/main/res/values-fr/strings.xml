@@ -232,17 +232,12 @@
     <string name="group_settings">Préférences de groupe</string>
     <string name="protocol_settings">Préférences du protocole</string>
     <string name="route_bypass_domain">Règle de domaine pour %s</string>
-    <string name="tasker_blurb_start_profile">Démarrer le profil %s</string>
     <string name="no_proxies_found_in_subscription">Aucun proxy trouvé dans cette souscription</string>
     <string name="profile_empty">Veuillez sélectionner un profil</string>
     <string name="no_proxies_found_in_file">Aucun proxy trouvé dans ce fichier</string>
     <string name="profile_config">Configuration du profil</string>
     <string name="root_ca_provider">Fournisseur de certificat racine CA</string>
-    <string name="tasker_action">Action</string>
     <string name="mtu">MTU</string>
-    <string name="tasker_action_start_service">Démarrer le service</string>
-    <string name="tasker_action_stop_service">Arrêter le service</string>
-    <string name="tasker_start_current_profile">Profil actuel</string>
     <string name="uuid">ID de l\'utilisateur</string>
     <string name="ws_path">Chemin du WebSocket</string>
     <string name="select_profile">Sélectionner un profil</string>

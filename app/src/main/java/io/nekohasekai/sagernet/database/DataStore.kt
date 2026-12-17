@@ -202,7 +202,6 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var useIECUnit by configurationStore.boolean(Key.USE_IEC_UNIT)
     var queryAllPackagesAlternativeMethod by configurationStore.boolean(Key.QUERY_ALL_PACKAGES_ALTERNATIVE_METHOD)
     var disableToggleShortcut by configurationStore.boolean(Key.DISABLE_TOGGLE_SHORTCUT)
-    var disableTaskerIntegration by configurationStore.boolean(Key.DISABLE_TASKER_INTEGRATION)
 
     var enableFragment by configurationStore.boolean(Key.ENABLE_FRAGMENT)
     var enableFragmentForDirect by configurationStore.boolean(Key.ENABLE_FRAGMENT_FOR_DIRECT)
@@ -530,10 +529,6 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var editingAssetName by profileCacheStore.string(Key.EDITING_ASSET_NAME)
     var assetName by profileCacheStore.string(Key.ASSET_NAME)
     var assetUrl by profileCacheStore.string(Key.ASSET_URL)
-
-    var taskerAction by profileCacheStore.stringToInt(Key.TASKER_ACTION)
-    var taskerProfile by profileCacheStore.stringToInt(Key.TASKER_PROFILE)
-    var taskerProfileId by profileCacheStore.long(Key.TASKER_PROFILE_ID) { -1L }
 
     var rulesFirstCreate by configurationStore.boolean(Key.RULES_FIRST_CREATE)
     var doNotShowRuleExportWarning by configurationStore.boolean(Key.DO_NOT_SHOW_RULE_EXPORT_WARNING)
