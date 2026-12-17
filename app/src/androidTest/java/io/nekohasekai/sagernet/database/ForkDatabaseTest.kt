@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
 import org.junit.Assert.*
 import org.junit.Rule
@@ -95,15 +96,19 @@ class ForkDatabaseTest {
                 userOrder = 7
             }
             dao.updateProxy(edited)
-            assertEquals(1, dao.updateSpeed(original.id, 123456))
+            val oldConfig = KryoConverters.serialize(original.requireBean())
+            assertEquals(0, dao.saveMeasuredSpeed(original.id, 1, original.type, oldConfig, 111))
+            val config = KryoConverters.serialize(edited.requireBean())
+            assertEquals(1, dao.saveMeasuredSpeed(edited.id, 1, edited.type, config, 123456))
+            assertEquals(1, dao.updateObservatoryStatus(edited.id, 1, 77, null))
             val saved = dao.getById(original.id)!!
             assertEquals("new.example", saved.socksBean!!.serverAddress)
             assertEquals(999L, saved.tx)
-            assertEquals(42, saved.ping)
+            assertEquals(77, saved.ping)
             assertEquals(7L, saved.userOrder)
             assertEquals(123456L, saved.speed)
             dao.deleteById(original.id)
-            assertEquals(0, dao.updateSpeed(original.id, 654321))
+            assertEquals(0, dao.saveMeasuredSpeed(original.id, 1, original.type, oldConfig, 654321))
             assertNull(dao.getById(original.id))
         } finally {
             db.close()

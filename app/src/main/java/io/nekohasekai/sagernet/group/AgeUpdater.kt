@@ -166,6 +166,7 @@ object AgeUpdater : GroupUpdater() {
                 when {
                     existsBean != bean -> {
                         changed++
+                        entity.speed = 0L
                         entity.putBean(bean)
                         toUpdate.add(entity)
                         updated[entity.displayName()] = name

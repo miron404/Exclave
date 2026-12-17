@@ -37,6 +37,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.test.SpeedTestInstance
 import io.nekohasekai.sagernet.bg.test.SpeedTestResult
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.ProxyEntity
@@ -81,7 +82,7 @@ class SpeedTestDialog(private val fragment: Fragment) {
 
     private enum class State { QUEUED, TESTING, DONE, FAILED, UNSUPPORTED }
 
-    private class Row(val profile: ProxyEntity) {
+    private class Row(val profile: ProxyEntity, val position: Int) {
         @Volatile
         var state = State.QUEUED
 
@@ -140,7 +141,7 @@ class SpeedTestDialog(private val fragment: Fragment) {
                 }
                 return@launch
             }
-            val queue = ConcurrentLinkedQueue(profiles.map { Row(it) })
+            val queue = ConcurrentLinkedQueue(profiles.mapIndexed { index, profile -> Row(profile, index) })
             onMainDispatcher {
                 rows.addAll(queue)
                 adapter.notifyItemRangeInserted(0, rows.size)
@@ -174,6 +175,14 @@ class SpeedTestDialog(private val fragment: Fragment) {
         row.state = State.TESTING
         update(row)
         val profile = row.profile
+        val config = try {
+            KryoConverters.serialize(profile.requireBean())
+        } catch (e: Exception) {
+            row.error = e.readableMessage
+            row.state = State.FAILED
+            update(row)
+            return
+        }
         try {
             val result = SpeedTestInstance(profile).use {
                 it.doSpeedTest(
@@ -204,15 +213,14 @@ class SpeedTestDialog(private val fragment: Fragment) {
             profile.speed = ProxyEntity.SPEED_FAILED
         }
         update(row)
-        ProfileManager.updateSpeed(profile.id, profile.speed)
+        ProfileManager.updateSpeed(profile, config)
     }
 
     private fun update(row: Row) {
         if (dismissed) return
         binding.listView.post {
             if (dismissed) return@post
-            val index = rows.indexOf(row)
-            if (index >= 0) adapter.notifyItemChanged(index)
+            adapter.notifyItemChanged(row.position)
         }
     }
 

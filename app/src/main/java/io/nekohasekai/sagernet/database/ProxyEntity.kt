@@ -610,6 +610,20 @@ data class ProxyEntity(
         @Update
         fun updateProxy(proxy: ProxyEntity): Int
 
+        @Query("UPDATE proxy_entities SET status = :status, ping = :ping, error = :error WHERE id = :id")
+        fun updateObservatoryStatus(id: Long, status: Int, ping: Int, error: String?): Int
+
+        // Compare and write in the same transaction. An id can survive a
+        // subscription refresh that replaced the server behind this name.
+        @Transaction
+        fun saveMeasuredSpeed(id: Long, groupId: Long, type: Int, config: ByteArray, speed: Long): Int {
+            val current = getById(id) ?: return 0
+            if (current.groupId != groupId || current.type != type ||
+                !KryoConverters.serialize(current.requireBean()).contentEquals(config)
+            ) return 0
+            return updateSpeed(id, speed)
+        }
+
         @Query("UPDATE proxy_entities SET speed = :speed WHERE id = :id")
         fun updateSpeed(id: Long, speed: Long): Int
 

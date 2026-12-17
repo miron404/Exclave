@@ -43,6 +43,7 @@ import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.QuickToggleShortcut
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
@@ -168,7 +169,10 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
                 finish()
                 return
             }
-            ProfileManager.updateProfile(entity.apply { (requireBean() as T).serialize() })
+            val before = KryoConverters.serialize(entity.requireBean())
+            (entity.requireBean() as T).serialize()
+            if (!before.contentEquals(KryoConverters.serialize(entity.requireBean()))) entity.speed = 0L
+            ProfileManager.updateProfile(entity)
         }
         setResult(RESULT_OK)
         finish()

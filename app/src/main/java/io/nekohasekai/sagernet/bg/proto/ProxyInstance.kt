@@ -123,7 +123,7 @@ class ProxyInstance(profile: ProxyEntity, val service: BaseService.Interface) : 
                     profile.ping = newDelay
                     profile.error = newErrorReason
 
-                    SagerDatabase.proxyDao.updateProxy(profile)
+                    SagerDatabase.proxyDao.updateObservatoryStatus(id, newStatus, newDelay, newErrorReason)
 
                     Logs.d("Send result for #$id ${profile.displayName()}")
 

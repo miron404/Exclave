@@ -114,11 +114,11 @@ object ProfileManager {
         iterator { onUpdated(profile) }
     }
 
-    suspend fun updateSpeed(profileId: Long, speed: Long) {
-        // A test can outlive a subscription update or deletion. Write only
-        // its result and notify listeners with the current profile.
-        if (SagerDatabase.proxyDao.updateSpeed(profileId, speed) == 0) return
-        postUpdate(profileId)
+    suspend fun updateSpeed(profile: ProxyEntity, config: ByteArray) {
+        val updated = SagerDatabase.proxyDao.saveMeasuredSpeed(
+            profile.id, profile.groupId, profile.type, config, profile.speed
+        )
+        if (updated != 0) postUpdate(profile.id)
     }
 
     suspend fun updateProfile(profiles: List<ProxyEntity>) {
